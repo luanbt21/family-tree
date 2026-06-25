@@ -13,7 +13,7 @@
   import { goto } from "$app/navigation";
   import { m } from "$lib/paraglide/messages.js";
   import LanguageSwitcher from "$lib/components/language-switcher.svelte";
-  import { PUBLIC_TURNSTILE_SITE_KEY } from "$env/static/public";
+  import { env } from "$env/dynamic/public";
   import { Turnstile } from "$lib/components/ui/turnstile";
 
   const callbackURL = page.url.searchParams.get("redirect") || "/trees";
@@ -162,7 +162,7 @@
           />
         </div>
 
-        <Turnstile siteKey={PUBLIC_TURNSTILE_SITE_KEY} onSuccess={(token) => turnstileToken = token} bind:reset={resetTurnstile} />
+        <Turnstile siteKey={env.PUBLIC_TURNSTILE_SITE_KEY} onSuccess={(token) => turnstileToken = token} bind:reset={resetTurnstile} />
 
         <Button class="w-full" type="submit" disabled={pending}>
           {#if pending}
