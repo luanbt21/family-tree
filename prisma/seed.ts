@@ -38,14 +38,12 @@ async function executeD1Query(sql: string, params: any[]) {
 
   if (!accountId || !databaseId || !token) {
     throw new Error(
-      "Missing Cloudflare D1 credentials in .env. Ensure CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_DATABASE_ID, and CLOUDFLARE_D1_TOKEN are set."
+      "Missing Cloudflare D1 credentials in .env. Ensure CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_DATABASE_ID, and CLOUDFLARE_D1_TOKEN are set.",
     );
   }
 
   // D1 HTTP API expects timestamp numbers instead of Date objects
-  const serializedParams = params.map((p) =>
-    p instanceof Date ? p.getTime() : p
-  );
+  const serializedParams = params.map((p) => (p instanceof Date ? p.getTime() : p));
 
   const url = `https://api.cloudflare.com/client/v4/accounts/${accountId}/d1/database/${databaseId}/query`;
   const res = await fetch(url, {
@@ -166,186 +164,239 @@ async function main() {
   console.log("Seeding database...");
 
   // 1. Create a mock user (matching Better Auth format)
-  await db.insert(User).values({
-    id: "test-user-id",
-    name: "Gia Tộc Admin",
-    email: "admin@example.com",
-    emailVerified: true,
-    role: "admin",
-    username: "admin",
-    createdAt: new Date("2024-05-26T00:00:00Z"),
-    updatedAt: new Date("2024-05-26T00:00:00Z"),
-  }).onConflictDoNothing();
+  await db
+    .insert(User)
+    .values({
+      id: "test-user-id",
+      name: "Gia Tộc Admin",
+      email: "admin@example.com",
+      emailVerified: true,
+      role: "admin",
+      username: "admin",
+      createdAt: new Date("2024-05-26T00:00:00Z"),
+      updatedAt: new Date("2024-05-26T00:00:00Z"),
+    })
+    .onConflictDoNothing();
 
   // 1.1 Create mock credential account (password is 'password123')
-  await db.insert(Account).values({
-    id: "test-account-id",
-    accountId: "test-user-id",
-    providerId: "credential",
-    userId: "test-user-id",
-    password: await hashPassword("password123"),
-    createdAt: new Date("2024-05-26T00:00:00Z"),
-    updatedAt: new Date("2024-05-26T00:00:00Z"),
-  }).onConflictDoNothing();
+  await db
+    .insert(Account)
+    .values({
+      id: "test-account-id",
+      accountId: "test-user-id",
+      providerId: "credential",
+      userId: "test-user-id",
+      password: await hashPassword("password123"),
+      createdAt: new Date("2024-05-26T00:00:00Z"),
+      updatedAt: new Date("2024-05-26T00:00:00Z"),
+    })
+    .onConflictDoNothing();
 
   // 2. Create a mock family tree
-  await db.insert(Tree).values({
-    id: "test-tree-id",
-    name: "Nguyễn Gia Tộc Phả",
-    description: "Gia phả dòng họ Nguyễn chi thứ ba tại Hà Nội.",
-    createdAt: new Date("2024-05-26T00:00:00Z"),
-    updatedAt: new Date("2024-05-26T00:00:00Z"),
-  }).onConflictDoNothing();
+  await db
+    .insert(Tree)
+    .values({
+      id: "test-tree-id",
+      name: "Nguyễn Gia Tộc Phả",
+      description: "Gia phả dòng họ Nguyễn chi thứ ba tại Hà Nội.",
+      createdAt: new Date("2024-05-26T00:00:00Z"),
+      updatedAt: new Date("2024-05-26T00:00:00Z"),
+    })
+    .onConflictDoNothing();
 
   // 3. Associate the user to the tree as OWNER
-  await db.insert(TreeMember).values({
-    id: "member-owner-id",
-    treeId: "test-tree-id",
-    userId: "test-user-id",
-    role: "OWNER",
-    createdAt: new Date("2024-05-26T00:00:00Z"),
-  }).onConflictDoNothing();
+  await db
+    .insert(TreeMember)
+    .values({
+      id: "member-owner-id",
+      treeId: "test-tree-id",
+      userId: "test-user-id",
+      role: "OWNER",
+      createdAt: new Date("2024-05-26T00:00:00Z"),
+    })
+    .onConflictDoNothing();
 
   // 4. Insert Custom Field definition
-  await db.insert(CustomField).values({
-    id: "field-mil-id",
-    treeId: "test-tree-id",
-    name: "Binh nghiệp",
-    type: "STRING",
-  }).onConflictDoNothing();
+  await db
+    .insert(CustomField)
+    .values({
+      id: "field-mil-id",
+      treeId: "test-tree-id",
+      name: "Binh nghiệp",
+      type: "STRING",
+    })
+    .onConflictDoNothing();
 
   // 5. Insert Family Member Nodes
   // Generation 1 (Grandparents)
-  await db.insert(Node).values({
-    id: "node-grandpa-id",
-    treeId: "test-tree-id",
-    firstName: "An",
-    lastName: "Nguyễn Văn",
-    gender: "MALE",
-    birthDate: new Date("1910-01-01T00:00:00Z"),
-    deathDate: new Date("2000-01-01T00:00:00Z"),
-    lunarBirthDate: "01/11 Kỷ Dậu",
-    jobPosition: "Nhà Nho",
-    createdAt: new Date("2024-05-26T00:00:00Z"),
-    updatedAt: new Date("2024-05-26T00:00:00Z"),
-  }).onConflictDoNothing();
+  await db
+    .insert(Node)
+    .values({
+      id: "node-grandpa-id",
+      treeId: "test-tree-id",
+      firstName: "An",
+      lastName: "Nguyễn Văn",
+      gender: "MALE",
+      birthDate: new Date("1910-01-01T00:00:00Z"),
+      deathDate: new Date("2000-01-01T00:00:00Z"),
+      lunarBirthDate: "01/11 Kỷ Dậu",
+      jobPosition: "Nhà Nho",
+      createdAt: new Date("2024-05-26T00:00:00Z"),
+      updatedAt: new Date("2024-05-26T00:00:00Z"),
+    })
+    .onConflictDoNothing();
 
-  await db.insert(Node).values({
-    id: "node-grand grandma-id", // Note: original was grandma
-    id: "node-grandma-id",
-    treeId: "test-tree-id",
-    firstName: "Bình",
-    lastName: "Lê Thị",
-    gender: "FEMALE",
-    birthDate: new Date("1915-01-01T00:00:00Z"),
-    deathDate: new Date("2005-01-01T00:00:00Z"),
-    lunarBirthDate: "12/03 Ất Mão",
-    createdAt: new Date("2024-05-26T00:00:00Z"),
-    updatedAt: new Date("2024-05-26T00:00:00Z"),
-  }).onConflictDoNothing();
+  await db
+    .insert(Node)
+    .values({
+      id: "node-grandma-id",
+      treeId: "test-tree-id",
+      firstName: "Bình",
+      lastName: "Lê Thị",
+      gender: "FEMALE",
+      birthDate: new Date("1915-01-01T00:00:00Z"),
+      deathDate: new Date("2005-01-01T00:00:00Z"),
+      lunarBirthDate: "12/03 Ất Mão",
+      createdAt: new Date("2024-05-26T00:00:00Z"),
+      updatedAt: new Date("2024-05-26T00:00:00Z"),
+    })
+    .onConflictDoNothing();
 
   // Generation 2 (Parents & Uncle)
-  await db.insert(Node).values({
-    id: "node-father-id",
-    treeId: "test-tree-id",
-    firstName: "Cường",
-    lastName: "Nguyễn Văn",
-    gender: "MALE",
-    birthDate: new Date("1955-01-01T00:00:00Z"),
-    phone: "0912345678",
-    jobPosition: "Kỹ sư",
-    createdAt: new Date("2024-05-26T00:00:00Z"),
-    updatedAt: new Date("2024-05-26T00:00:00Z"),
-  }).onConflictDoNothing();
+  await db
+    .insert(Node)
+    .values({
+      id: "node-father-id",
+      treeId: "test-tree-id",
+      firstName: "Cường",
+      lastName: "Nguyễn Văn",
+      gender: "MALE",
+      birthDate: new Date("1955-01-01T00:00:00Z"),
+      phone: "0912345678",
+      jobPosition: "Kỹ sư",
+      createdAt: new Date("2024-05-26T00:00:00Z"),
+      updatedAt: new Date("2024-05-26T00:00:00Z"),
+    })
+    .onConflictDoNothing();
 
-  await db.insert(Node).values({
-    id: "node-mother-id",
-    treeId: "test-tree-id",
-    firstName: "Dung",
-    lastName: "Trần Thị",
-    gender: "FEMALE",
-    birthDate: new Date("1958-01-01T00:00:00Z"),
-    createdAt: new Date("2024-05-26T00:00:00Z"),
-    updatedAt: new Date("2024-05-26T00:00:00Z"),
-  }).onConflictDoNothing();
+  await db
+    .insert(Node)
+    .values({
+      id: "node-mother-id",
+      treeId: "test-tree-id",
+      firstName: "Dung",
+      lastName: "Trần Thị",
+      gender: "FEMALE",
+      birthDate: new Date("1958-01-01T00:00:00Z"),
+      createdAt: new Date("2024-05-26T00:00:00Z"),
+      updatedAt: new Date("2024-05-26T00:00:00Z"),
+    })
+    .onConflictDoNothing();
 
-  await db.insert(Node).values({
-    id: "node-uncle-id",
-    treeId: "test-tree-id",
-    firstName: "Chiến",
-    lastName: "Nguyễn Văn",
-    gender: "MALE",
-    birthDate: new Date("1960-01-01T00:00:00Z"),
-    jobPosition: "Đại tá quân đội",
-    createdAt: new Date("2024-05-26T00:00:00Z"),
-    updatedAt: new Date("2024-05-26T00:00:00Z"),
-  }).onConflictDoNothing();
+  await db
+    .insert(Node)
+    .values({
+      id: "node-uncle-id",
+      treeId: "test-tree-id",
+      firstName: "Chiến",
+      lastName: "Nguyễn Văn",
+      gender: "MALE",
+      birthDate: new Date("1960-01-01T00:00:00Z"),
+      jobPosition: "Đại tá quân đội",
+      createdAt: new Date("2024-05-26T00:00:00Z"),
+      updatedAt: new Date("2024-05-26T00:00:00Z"),
+    })
+    .onConflictDoNothing();
 
   // Generation 3 (Self)
-  await db.insert(Node).values({
-    id: "node-self-id",
-    treeId: "test-tree-id",
-    firstName: "Đông",
-    lastName: "Nguyễn Văn",
-    gender: "MALE",
-    birthDate: new Date("1985-01-01T00:00:00Z"),
-    email: "dong.nguyen@example.com",
-    phone: "0987654321",
-    jobPosition: "Lập trình viên",
-    createdAt: new Date("2024-05-26T00:00:00Z"),
-    updatedAt: new Date("2024-05-26T00:00:00Z"),
-  }).onConflictDoNothing();
+  await db
+    .insert(Node)
+    .values({
+      id: "node-self-id",
+      treeId: "test-tree-id",
+      firstName: "Đông",
+      lastName: "Nguyễn Văn",
+      gender: "MALE",
+      birthDate: new Date("1985-01-01T00:00:00Z"),
+      email: "dong.nguyen@example.com",
+      phone: "0987654321",
+      jobPosition: "Lập trình viên",
+      createdAt: new Date("2024-05-26T00:00:00Z"),
+      updatedAt: new Date("2024-05-26T00:00:00Z"),
+    })
+    .onConflictDoNothing();
 
   // Custom Value for Uncle (Binh nghiệp)
-  await db.insert(CustomFieldValue).values({
-    id: "val-uncle-mil-id",
-    nodeId: "node-uncle-id",
-    fieldId: "field-mil-id",
-    value: "30 năm biên phòng Sơn La",
-  }).onConflictDoNothing();
+  await db
+    .insert(CustomFieldValue)
+    .values({
+      id: "val-uncle-mil-id",
+      nodeId: "node-uncle-id",
+      fieldId: "field-mil-id",
+      value: "30 năm biên phòng Sơn La",
+    })
+    .onConflictDoNothing();
 
   // 6. Insert Relationship Edges (Spouses & Parents)
-  await db.insert(Edge).values({
-    id: "edge-grand-spouse-id",
-    sourceId: "node-grandpa-id",
-    targetId: "node-grandma-id",
-    type: "SPOUSE",
-  }).onConflictDoNothing();
+  await db
+    .insert(Edge)
+    .values({
+      id: "edge-grand-spouse-id",
+      sourceId: "node-grandpa-id",
+      targetId: "node-grandma-id",
+      type: "SPOUSE",
+    })
+    .onConflictDoNothing();
 
-  await db.insert(Edge).values({
-    id: "edge-parent-spouse-id",
-    sourceId: "node-father-id",
-    targetId: "node-mother-id",
-    type: "SPOUSE",
-  }).onConflictDoNothing();
+  await db
+    .insert(Edge)
+    .values({
+      id: "edge-parent-spouse-id",
+      sourceId: "node-father-id",
+      targetId: "node-mother-id",
+      type: "SPOUSE",
+    })
+    .onConflictDoNothing();
 
-  await db.insert(Edge).values({
-    id: "edge-gp-father-id",
-    sourceId: "node-grandpa-id",
-    targetId: "node-father-id",
-    type: "PARENT_CHILD",
-  }).onConflictDoNothing();
+  await db
+    .insert(Edge)
+    .values({
+      id: "edge-gp-father-id",
+      sourceId: "node-grandpa-id",
+      targetId: "node-father-id",
+      type: "PARENT_CHILD",
+    })
+    .onConflictDoNothing();
 
-  await db.insert(Edge).values({
-    id: "edge-gp-uncle-id",
-    sourceId: "node-grandpa-id",
-    targetId: "node-uncle-id",
-    type: "PARENT_CHILD",
-  }).onConflictDoNothing();
+  await db
+    .insert(Edge)
+    .values({
+      id: "edge-gp-uncle-id",
+      sourceId: "node-grandpa-id",
+      targetId: "node-uncle-id",
+      type: "PARENT_CHILD",
+    })
+    .onConflictDoNothing();
 
-  await db.insert(Edge).values({
-    id: "edge-father-self-id",
-    sourceId: "node-father-id",
-    targetId: "node-self-id",
-    type: "PARENT_CHILD",
-  }).onConflictDoNothing();
+  await db
+    .insert(Edge)
+    .values({
+      id: "edge-father-self-id",
+      sourceId: "node-father-id",
+      targetId: "node-self-id",
+      type: "PARENT_CHILD",
+    })
+    .onConflictDoNothing();
 
-  await db.insert(Edge).values({
-    id: "edge-mother-self-id",
-    sourceId: "node-mother-id",
-    targetId: "node-self-id",
-    type: "PARENT_CHILD",
-  }).onConflictDoNothing();
+  await db
+    .insert(Edge)
+    .values({
+      id: "edge-mother-self-id",
+      sourceId: "node-mother-id",
+      targetId: "node-self-id",
+      type: "PARENT_CHILD",
+    })
+    .onConflictDoNothing();
 
   console.log("Seeding completed successfully!");
   if (sqlite) {

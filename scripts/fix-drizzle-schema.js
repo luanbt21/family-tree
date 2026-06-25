@@ -13,24 +13,24 @@ let content = fs.readFileSync(schemaPath, "utf-8");
 // 1. Replace numeric import with integer
 content = content.replace(
   /import\s+{[^}]*\bnumeric\b[^}]*}\s+from\s+['"]drizzle-orm\/sqlite-core['"]/g,
-  (match) => match.replace(/\bnumeric\b/g, "integer")
+  (match) => match.replace(/\bnumeric\b/g, "integer"),
 );
 
 // 2. Replace numeric columns with default date('now') to integer with timestamp_ms and strftime millisecond default
 content = content.replace(
   /numeric\((['"][a-zA-Z_]+['"])\)\.notNull\(\)\.default\(sql`DATE\('now'\)`\)/g,
-  "integer($1, { mode: 'timestamp_ms' }).notNull().default(sql`(strftime('%s', 'now') * 1000)`)"
+  "integer($1, { mode: 'timestamp_ms' }).notNull().default(sql`(strftime('%s', 'now') * 1000)`)",
 );
 
 content = content.replace(
   /numeric\((['"][a-zA-Z_]+['"])\)\.notNull\(\)\.default\(sql`DATE\('now'\)`\)/g, // handles double matched if any
-  "integer($1, { mode: 'timestamp_ms' }).notNull().default(sql`(strftime('%s', 'now') * 1000)`)"
+  "integer($1, { mode: 'timestamp_ms' }).notNull().default(sql`(strftime('%s', 'now') * 1000)`)",
 );
 
 // 3. Replace all remaining numeric columns to integer with timestamp_ms mode
 content = content.replace(
   /numeric\((['"][a-zA-Z_]+['"])\)/g,
-  "integer($1, { mode: 'timestamp_ms' })"
+  "integer($1, { mode: 'timestamp_ms' })",
 );
 
 fs.writeFileSync(schemaPath, content, "utf-8");

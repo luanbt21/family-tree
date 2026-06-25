@@ -19,7 +19,7 @@
     onSuccess,
     onError,
     onExpired,
-    reset = $bindable()
+    reset = $bindable(),
   }: Props = $props();
 
   let container = $state<HTMLDivElement>();
@@ -37,7 +37,7 @@
 
     const initialize = () => {
       if (!window.turnstile || !container) return;
-      
+
       // Remove any existing widget before rendering a new one
       if (widgetId) {
         window.turnstile.remove(widgetId);
@@ -55,7 +55,7 @@
         },
         "expired-callback": () => {
           if (onExpired) onExpired();
-        }
+        },
       });
     };
 
@@ -77,7 +77,8 @@
       if (!script) {
         script = document.createElement("script");
         script.id = scriptId;
-        script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?onload=onloadTurnstileCallback";
+        script.src =
+          "https://challenges.cloudflare.com/turnstile/v0/api.js?onload=onloadTurnstileCallback";
         script.async = true;
         script.defer = true;
         document.head.appendChild(script);
@@ -93,4 +94,7 @@
   });
 </script>
 
-<div bind:this={container} class="turnstile-container min-h-[65px] flex items-center justify-center"></div>
+<div
+  bind:this={container}
+  class="turnstile-container min-h-[65px] flex items-center justify-center"
+></div>

@@ -17,16 +17,16 @@
   }
 
   let {
-    show = $bindable(),
-    isEditingMember = $bindable(),
-    editingNodeId = $bindable(),
-    pendingRelation = $bindable(),
+    show = $bindable(false),
+    isEditingMember = $bindable(false),
+    editingNodeId = $bindable(null),
+    pendingRelation = $bindable(null),
     data,
   }: {
-    show: boolean;
-    isEditingMember: boolean;
-    editingNodeId: string | null;
-    pendingRelation: PendingRelation | null;
+    show?: boolean;
+    isEditingMember?: boolean;
+    editingNodeId?: string | null;
+    pendingRelation?: PendingRelation | null;
     data: any;
   } = $props();
 
@@ -42,7 +42,7 @@
     email: "",
     major: "",
     jobPosition: "",
-    customFields: [] as { fieldId: string; value: string }[],
+    customFields: [] as Array<{ fieldId: string; value: string }>,
   });
 
   // Track the previous show status to know when it opens

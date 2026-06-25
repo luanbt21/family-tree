@@ -5,6 +5,7 @@
   import { Card } from "$lib/components/ui/card";
   import { Combobox } from "$lib/components/ui/combobox";
   import { Label } from "$lib/components/ui/label";
+  import { m } from "$lib/paraglide/messages.js";
   import { calculateKinship } from "$lib/utils/kinship";
   import {
     computeTreeLayout,
@@ -32,7 +33,6 @@
   import { toast } from "svelte-sonner";
   import MemberModal from "./components/MemberModal.svelte";
   import RelationshipModal from "./components/RelationshipModal.svelte";
-  import { m } from "$lib/paraglide/messages.js";
 
   let { data } = $props();
 
@@ -342,7 +342,9 @@
       if (child) {
         events.push({
           year: new Date(child.birthDate).getFullYear(),
-          text: m.timeline_event_had_child({ name: `${child.lastName || ""} ${child.firstName}` }),
+          text: m.timeline_event_had_child({
+            name: `${child.lastName || ""} ${child.firstName}`,
+          }),
           date: new Date(child.birthDate).toLocaleDateString(),
           type: "child",
         });
@@ -862,7 +864,11 @@
           onclick={resetFocusSubtree}
         >
           <Maximize2 class="h-4 w-4 text-emerald-600" />
-          <span>{m.root_focused({ name: `${rn.lastName || ""} ${rn.firstName}` })}</span>
+          <span
+            >{m.root_focused({
+              name: `${rn.lastName || ""} ${rn.firstName}`,
+            })}</span
+          >
           <X class="h-3.5 w-3.5 text-muted-foreground ml-1" />
         </Button>
       {/if}
@@ -877,7 +883,11 @@
           onclick={resetCognatesRootNode}
         >
           <Users class="h-4 w-4 text-blue-600" />
-          <span>{m.relatives_focused({ name: `${cn.lastName || ""} ${cn.firstName}` })}</span>
+          <span
+            >{m.relatives_focused({
+              name: `${cn.lastName || ""} ${cn.firstName}`,
+            })}</span
+          >
           <X class="h-3.5 w-3.5 text-muted-foreground ml-1" />
         </Button>
       {/if}
@@ -907,7 +917,9 @@
           class="flex-1 flex flex-col items-center justify-center p-8 text-center text-muted-foreground"
         >
           <Info class="h-8 w-8 text-muted-foreground/50 mb-3" />
-          <h4 class="font-semibold text-sm">{m.select_member_prompt_title()}</h4>
+          <h4 class="font-semibold text-sm">
+            {m.select_member_prompt_title()}
+          </h4>
           <p class="text-xs max-w-xs mt-1">
             {m.select_member_prompt_desc()}
           </p>

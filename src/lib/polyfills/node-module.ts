@@ -10,21 +10,21 @@ import assertModule from "node:assert";
 
 const builtins: Record<string, any> = {
   "node:process": processModule,
-  "process": processModule,
+  process: processModule,
   "node:buffer": bufferModule,
-  "buffer": bufferModule,
+  buffer: bufferModule,
   "node:util": utilModule,
-  "util": utilModule,
+  util: utilModule,
   "node:events": eventsModule,
-  "events": eventsModule,
+  events: eventsModule,
   "node:stream": streamModule,
-  "stream": streamModule,
+  stream: streamModule,
   "node:path": pathModule,
-  "path": pathModule,
+  path: pathModule,
   "node:string_decoder": stringDecoderModule,
-  "string_decoder": stringDecoderModule,
+  string_decoder: stringDecoderModule,
   "node:assert": assertModule,
-  "assert": assertModule,
+  assert: assertModule,
 };
 
 const { createRequire: originalCreateRequire } = Module;

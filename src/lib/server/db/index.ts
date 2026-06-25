@@ -7,4 +7,3 @@ export const getDb = (d1: D1Database) => {
 
 export type DbClient = ReturnType<typeof getDb>;
 export type DbTransaction = DbClient;
-

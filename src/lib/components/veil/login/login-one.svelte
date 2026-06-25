@@ -140,7 +140,11 @@
           />
         </div>
 
-        <Turnstile siteKey={env.PUBLIC_TURNSTILE_SITE_KEY} onSuccess={(token) => turnstileToken = token} bind:reset={resetTurnstile} />
+        <Turnstile
+          siteKey={env.PUBLIC_TURNSTILE_SITE_KEY}
+          onSuccess={(token) => (turnstileToken = token)}
+          bind:reset={resetTurnstile}
+        />
 
         <Button class="w-full" type="submit" disabled={pending}>
           {#if pending}

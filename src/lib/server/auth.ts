@@ -6,6 +6,7 @@ import { env as privateEnv } from "$env/dynamic/private";
 import { getRequestEvent } from "$app/server";
 import { getDb } from "$lib/server/db";
 import { admin, anonymous, emailOTP, phoneNumber, username, captcha } from "better-auth/plugins";
+import { sendEmailOTP } from "$lib/server/email";
 
 const authConfig = {
   user: {
@@ -37,7 +38,8 @@ export const createAuth = (
   d1: D1Database,
   origin?: string,
 ) => {
-  const captchaSecret = getEnv(env, "TURNSTILE_SECRET_KEY") || "1x0000000000000000000000000000000AA";
+  const captchaSecret =
+    getEnv(env, "TURNSTILE_SECRET_KEY") || "1x0000000000000000000000000000000AA";
 
   const plugins = [
     admin(),
@@ -50,7 +52,13 @@ export const createAuth = (
     }),
     emailOTP({
       sendVerificationOTP: async ({ email, otp, type }, ctx) => {
-        // TODO: send email OTP to user
+        const resendApiKey = getEnv(env, "RESEND_API_KEY");
+        const emailFrom = getEnv(env, "EMAIL_FROM");
+        if (!resendApiKey) {
+          console.error("RESEND_API_KEY is not set");
+          return;
+        }
+        await sendEmailOTP(email, otp, type, resendApiKey, emailFrom || undefined);
       },
     }),
     captcha({

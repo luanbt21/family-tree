@@ -336,12 +336,7 @@ export const updateNode = command(v.any(), async (payload: any) => {
         lastName: lastName !== undefined ? lastName : undefined,
         gender: gender !== undefined ? gender : undefined,
         birthDate: birthDate !== undefined ? new Date(birthDate) : undefined,
-        deathDate:
-          deathDate !== undefined
-            ? deathDate
-              ? new Date(deathDate)
-              : null
-            : undefined,
+        deathDate: deathDate !== undefined ? (deathDate ? new Date(deathDate) : null) : undefined,
         lunarBirthDate: lunarBirthDate !== undefined ? lunarBirthDate : undefined,
         lunarDeathDate: lunarDeathDate !== undefined ? lunarDeathDate : undefined,
         phone: phone !== undefined ? phone : undefined,
