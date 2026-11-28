@@ -15,8 +15,9 @@
   import LanguageSwitcher from "$lib/components/language-switcher.svelte";
   import { env } from "$env/dynamic/public";
   import { Turnstile } from "$lib/components/ui/turnstile";
+  import { safeRedirect } from "$lib/utils/redirect";
 
-  const callbackURL = page.url.searchParams.get("redirect") || "/trees";
+  const callbackURL = safeRedirect(page.url.searchParams.get("redirect"));
   let pending = $state(false);
   let turnstileToken = $state("");
   let resetTurnstile: (() => void) | undefined = $state();
@@ -62,7 +63,9 @@
       }
 
       toast.success(m.sign_up_success());
-      goto("/login");
+      // Sign-up already signed them in and emailed a verification code.
+      const query = new URLSearchParams({ email, redirect: callbackURL });
+      await goto(`/verify-email?${query}`);
     } catch (err) {
       toast.error(m.sign_up_failed());
       console.error(err);
@@ -165,6 +168,7 @@
         <Turnstile
           siteKey={env.PUBLIC_TURNSTILE_SITE_KEY}
           onSuccess={(token) => (turnstileToken = token)}
+          onExpired={() => (turnstileToken = "")}
           bind:reset={resetTurnstile}
         />
 

@@ -81,7 +81,10 @@ function getStandardKinship(
       break;
     }
 
-    const neighbors = graph.get(current) || [];
+    // Blood links first, so they win over an equally short path through a marriage.
+    const neighbors = [...(graph.get(current) || [])].sort(
+      (a, b) => Number(a.type === "SPOUSE") - Number(b.type === "SPOUSE"),
+    );
     for (const edge of neighbors) {
       if (!visited.has(edge.to)) {
         visited.add(edge.to);
@@ -195,7 +198,6 @@ function getStandardKinship(
     pathStr[2] === "CHILD"
   ) {
     const parentNode = nodeMap.get(foundPath[0].to)!;
-    const grandparentNode = nodeMap.get(foundPath[1].to)!;
     const isPaternal = parentNode.gender === "MALE";
 
     // Check if older or younger than parent
@@ -275,19 +277,68 @@ function getStandardKinship(
     };
   }
 
+  // 11. In-laws and step-children
+  const step = pathStr.join(".");
+  const male = targetGender === "MALE";
+  const isOlderThan = (id: string) =>
+    new Date(targetNode.birthDate) < new Date(nodeMap.get(id)!.birthDate);
+
+  if (step === "CHILD.SPOUSE") {
+    return {
+      path: pathStr,
+      termVi: male ? "Con rể" : "Con dâu",
+      termEn: male ? "Son-in-law" : "Daughter-in-law",
+    };
+  }
+
+  if (step === "SPOUSE.CHILD") {
+    return {
+      path: pathStr,
+      termVi: male ? "Con trai riêng của vợ/chồng" : "Con gái riêng của vợ/chồng",
+      termEn: male ? "Stepson" : "Stepdaughter",
+    };
+  }
+
+  if (step === "SPOUSE.PARENT") {
+    const side = nodeMap.get(foundPath[0].to)!.gender === "MALE" ? "chồng" : "vợ";
+    return {
+      path: pathStr,
+      termVi: `${male ? "Bố" : "Mẹ"} ${side}`,
+      termEn: male ? "Father-in-law" : "Mother-in-law",
+    };
+  }
+
+  const termEnSibling = male ? "Brother-in-law" : "Sister-in-law";
+
+  // A sibling's spouse: seniority follows the sibling, not the spouse.
+  if (step === "PARENT.CHILD.SPOUSE") {
+    const sibling = nodeMap.get(foundPath[1].to)!;
+    const olderSibling = new Date(sibling.birthDate) < new Date(nodeMap.get(sourceId)!.birthDate);
+    const rank = olderSibling ? (male ? "Anh" : "Chị") : "Em";
+    return { path: pathStr, termVi: `${rank} ${male ? "rể" : "dâu"}`, termEn: termEnSibling };
+  }
+
+  // A spouse's sibling: seniority is relative to the spouse.
+  if (step === "SPOUSE.PARENT.CHILD") {
+    const spouseId = foundPath[0].to;
+    const side = nodeMap.get(spouseId)!.gender === "MALE" ? "chồng" : "vợ";
+    const rank = isOlderThan(spouseId) ? (male ? "Anh" : "Chị") : "Em";
+    return { path: pathStr, termVi: `${rank} ${side}`, termEn: termEnSibling };
+  }
+
   // Default fallback for longer paths
   // Count parents and children in path
   const parentsCount = pathStr.filter((p) => p === "PARENT").length;
   const childrenCount = pathStr.filter((p) => p === "CHILD").length;
 
-  if (parentsCount === 3 && childrenCount === 0) {
+  if (pathStr.length === 3 && parentsCount === 3) {
     return {
       path: pathStr,
       termVi: targetGender === "MALE" ? "Cụ ông" : "Cụ bà",
       termEn: "Great-Grandparent",
     };
   }
-  if (parentsCount === 0 && childrenCount === 3) {
+  if (pathStr.length === 3 && childrenCount === 3) {
     return {
       path: pathStr,
       termVi: "Chắt",

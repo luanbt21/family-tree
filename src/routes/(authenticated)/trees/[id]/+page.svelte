@@ -7,6 +7,9 @@
   import { Label } from "$lib/components/ui/label";
   import { m } from "$lib/paraglide/messages.js";
   import { calculateKinship } from "$lib/utils/kinship";
+  import { indexRelations, visibleNodeIds } from "$lib/utils/tree-visibility";
+  import { toastError } from "$lib/utils/toast-error";
+  import RichName from "$lib/components/rich-name.svelte";
   import {
     computeTreeLayout,
     type TreeLayoutEdge,
@@ -40,8 +43,8 @@
   let scale = $state(1);
   let panX = $state(50);
   let panY = $state(50);
-  let isDragging = $state(false);
-  let dragStart = $state({ x: 0, y: 0 });
+  // Fingers or mouse buttons currently down on the canvas, by pointer id.
+  const pointers = new Map<number, { x: number; y: number }>();
   let canvasContainerElement: HTMLDivElement | undefined = $state();
 
   // Collapsed branches state
@@ -74,176 +77,31 @@
   // Kinship target node selection
   let kinshipTargetId = $state<string>("");
 
+  // On small screens the sidebar is a sheet, so the hidden-people list needs a toggle.
+  let showHiddenPanel = $state(false);
+
+  const allEdges = $derived<TreeLayoutEdge[]>(
+    data.tree.nodes.flatMap((n: any) => n.relationsAsSource),
+  );
+  const relations = $derived(indexRelations(allEdges));
+
   // Derived tree layout
   const layout = $derived.by(() => {
-    // Filter out nodes that are descendants of collapsed nodes
-    const hiddenNodes = new Set<string>();
-    const gatherDescendants = (parentId: string) => {
-      const children = data.tree.nodes.filter((n: any) =>
-        data.tree.nodes.some(
-          (possibleParent: any) =>
-            possibleParent.id === parentId &&
-            possibleParent.relationsAsSource.some(
-              (rel: any) => rel.targetId === n.id && rel.type === "PARENT_CHILD",
-            ),
-        ),
-      );
-      for (const child of children) {
-        hiddenNodes.add(child.id);
-        gatherDescendants(child.id);
-      }
-    };
-
-    const gatherAncestors = (childId: string) => {
-      const parents = data.tree.nodes.filter((n: any) =>
-        data.tree.nodes.some(
-          (possibleChild: any) =>
-            possibleChild.id === childId &&
-            n.relationsAsSource.some(
-              (rel: any) => rel.targetId === possibleChild.id && rel.type === "PARENT_CHILD",
-            ),
-        ),
-      );
-      for (const parent of parents) {
-        hiddenNodes.add(parent.id);
-        gatherAncestors(parent.id);
-      }
-    };
-
-    for (const collapsedId of collapsedNodes) {
-      gatherDescendants(collapsedId);
-    }
-
-    for (const collapsedId of collapsedAncestors) {
-      gatherAncestors(collapsedId);
-    }
-
-    // Isolate subtree of nodes if focusedRootNodeId is set
-    const allowedBySubtreeFocus = new Set<string>();
-    if (focusedRootNodeId) {
-      const gatherAllowedNodes = (nodeId: string) => {
-        if (allowedBySubtreeFocus.has(nodeId)) return;
-        allowedBySubtreeFocus.add(nodeId);
-
-        // Add spouses of this node
-        const spouses = data.tree.nodes
-          .flatMap((n: any) => n.relationsAsSource)
-          .filter(
-            (e: any) => e.type === "SPOUSE" && (e.sourceId === nodeId || e.targetId === nodeId),
-          )
-          .map((e: any) => (e.sourceId === nodeId ? e.targetId : e.sourceId));
-        for (const spouseId of spouses) {
-          allowedBySubtreeFocus.add(spouseId);
-        }
-
-        // Add children
-        const children = data.tree.nodes.filter((n: any) =>
-          data.tree.nodes.some(
-            (possibleParent: any) =>
-              possibleParent.id === nodeId &&
-              possibleParent.relationsAsSource.some(
-                (rel: any) => rel.targetId === n.id && rel.type === "PARENT_CHILD",
-              ),
-          ),
-        );
-        for (const child of children) {
-          gatherAllowedNodes(child.id);
-        }
-      };
-
-      gatherAllowedNodes(focusedRootNodeId);
-    }
-
-    // Filter to blood relatives/cognates of cognatesRootNodeId if filter active
-    const cognates = new Set<string>();
-    if (cognatesRootNodeId) {
-      const ancestors = new Set<string>();
-      const queue = [cognatesRootNodeId];
-      ancestors.add(cognatesRootNodeId);
-
-      while (queue.length > 0) {
-        const currId = queue.shift()!;
-
-        // Find parents of currId
-        const parents = data.tree.nodes.filter((parent: any) =>
-          parent.relationsAsSource.some(
-            (rel: any) => rel.targetId === currId && rel.type === "PARENT_CHILD",
-          ),
-        );
-        for (const parent of parents) {
-          if (!ancestors.has(parent.id)) {
-            ancestors.add(parent.id);
-            queue.push(parent.id);
-          }
-        }
-      }
-
-      // Gather all descendants of all ancestors
-      const descQueue = Array.from(ancestors);
-      for (const id of descQueue) {
-        cognates.add(id);
-      }
-
-      while (descQueue.length > 0) {
-        const currId = descQueue.shift()!;
-
-        // Find children of currId
-        const children = data.tree.nodes.filter((child: any) =>
-          child.relationsAsTarget.some(
-            (rel: any) => rel.sourceId === currId && rel.type === "PARENT_CHILD",
-          ),
-        );
-        for (const child of children) {
-          if (!cognates.has(child.id)) {
-            cognates.add(child.id);
-            descQueue.push(child.id);
-          }
-        }
-      }
-    }
-
-    // Calculate fully user hidden nodes and their subtrees (with parent preservation logic)
-    const fullyHiddenNodes = new Set<string>();
-    for (const id of userHiddenNodes) {
-      fullyHiddenNodes.add(id);
-    }
-
-    let changed = true;
-    while (changed) {
-      changed = false;
-      for (const n of data.tree.nodes) {
-        if (fullyHiddenNodes.has(n.id)) continue;
-
-        // Find parents of n
-        const parents = data.tree.nodes.filter((parent: any) =>
-          parent.relationsAsSource.some(
-            (rel: any) => rel.targetId === n.id && rel.type === "PARENT_CHILD",
-          ),
-        );
-
-        // n is hidden if it has parents and ALL of its parents are hidden
-        if (parents.length > 0 && parents.every((p: any) => fullyHiddenNodes.has(p.id))) {
-          fullyHiddenNodes.add(n.id);
-          changed = true;
-        }
-      }
-    }
-
-    const filteredNodes = data.tree.nodes.filter((n: any) => {
-      if (hiddenNodes.has(n.id)) return false;
-      if (fullyHiddenNodes.has(n.id)) return false;
-      if (focusedRootNodeId && !allowedBySubtreeFocus.has(n.id)) {
-        return false;
-      }
-      if (cognatesRootNodeId && !cognates.has(n.id)) {
-        return false;
-      }
-      return true;
-    });
-    const nodeIds = new Set(filteredNodes.map((n: any) => n.id));
-    const filteredEdges = (
-      data.tree.nodes.flatMap((n: any) => n.relationsAsSource) as TreeLayoutEdge[]
-    ).filter((e) => nodeIds.has(e.sourceId) && nodeIds.has(e.targetId));
+    const visible = visibleNodeIds(
+      data.tree.nodes.map((n: any) => n.id),
+      allEdges,
+      {
+        collapsedDescendants: collapsedNodes,
+        collapsedAncestors,
+        hidden: userHiddenNodes,
+        focusedRootId: focusedRootNodeId,
+        cognatesRootId: cognatesRootNodeId,
+      },
+    );
+    const filteredNodes = data.tree.nodes.filter((n: any) => visible.has(n.id));
+    const filteredEdges = allEdges.filter(
+      (e) => visible.has(e.sourceId) && visible.has(e.targetId),
+    );
 
     // Standardize nodes for layout algorithm
     const standardNodes: TreeLayoutNode[] = filteredNodes.map((n: any) => ({
@@ -295,7 +153,7 @@
   const selectedTimeline = $derived.by(() => {
     if (!selectedNode) return [];
     const events: {
-      year: number;
+      year: number | null;
       text: string;
       date?: string;
       type: string;
@@ -324,7 +182,7 @@
       const partner = data.tree.nodes.find((n: any) => n.id === partnerId);
       if (partner) {
         events.push({
-          year: (edge.metadata as any)?.year || new Date(partner.birthDate).getFullYear(),
+          year: null,
           text: m.timeline_event_married({
             name: `${partner.lastName || ""} ${partner.firstName}`,
           }),
@@ -362,21 +220,14 @@
       });
     }
 
-    return events.sort((a, b) => a.year - b.year);
+    // Undated events (marriages) sit right after the birth.
+    const birthYear = selectedNode.birthDate ? new Date(selectedNode.birthDate).getFullYear() : 0;
+    return events.sort((a, b) => (a.year ?? birthYear) - (b.year ?? birthYear));
   });
 
   // Derived kinship calculation
   const kinshipCalculated = $derived.by(() => {
     if (!selectedNodeId || !kinshipTargetId) return null;
-    const allEdges: TreeLayoutEdge[] = data.tree.nodes
-      .flatMap((n: any) => n.relationsAsSource)
-      .map((e: any) => ({
-        id: e.id,
-        sourceId: e.sourceId,
-        targetId: e.targetId,
-        type: e.type,
-        order: e.order,
-      }));
     return calculateKinship(
       selectedNodeId,
       kinshipTargetId,
@@ -386,54 +237,59 @@
     );
   });
 
-  // Pan Zoom actions
-  function handleMouseDown(e: MouseEvent) {
-    if (e.button !== 0) return; // Only left click drag
+  // Pan Zoom actions: pointer events cover mouse, pen and touch.
+  function handlePointerDown(e: PointerEvent) {
+    if (e.pointerType === "mouse" && e.button !== 0) return; // Only left click drag
 
     const target = e.target as HTMLElement;
-    if (
-      target.closest(".node-card") ||
-      target.closest("button") ||
-      target.closest("input") ||
-      target.closest(".sidebar-container")
-    ) {
-      return;
+    if (target.closest("button") || target.closest("input")) return;
+    // A mouse drag on a card is left alone; a finger may pan from anywhere.
+    if (e.pointerType === "mouse" && target.closest(".node-card")) return;
+
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  }
+
+  function handlePointerMove(e: PointerEvent) {
+    const previous = pointers.get(e.pointerId);
+    if (!previous) return;
+    const current = { x: e.clientX, y: e.clientY };
+
+    if (pointers.size === 1) {
+      panX += current.x - previous.x;
+      panY += current.y - previous.y;
+    } else {
+      // Pinch: zoom around the midpoint between this finger and the other.
+      const other = [...pointers].find(([id]) => id !== e.pointerId)![1];
+      const before = Math.hypot(previous.x - other.x, previous.y - other.y);
+      const after = Math.hypot(current.x - other.x, current.y - other.y);
+      if (before > 0) {
+        zoomAt((current.x + other.x) / 2, (current.y + other.y) / 2, scale * (after / before));
+      }
     }
 
-    isDragging = true;
-    dragStart = { x: e.clientX - panX, y: e.clientY - panY };
+    pointers.set(e.pointerId, current);
   }
 
-  function handleMouseMove(e: MouseEvent) {
-    if (!isDragging) return;
-    panX = e.clientX - dragStart.x;
-    panY = e.clientY - dragStart.y;
+  function handlePointerEnd(e: PointerEvent) {
+    pointers.delete(e.pointerId);
   }
 
-  function handleMouseUp() {
-    isDragging = false;
+  function zoomAt(clientX: number, clientY: number, wanted: number) {
+    const nextScale = Math.max(0.2, Math.min(wanted, 2.5));
+    if (canvasContainerElement) {
+      const rect = canvasContainerElement.getBoundingClientRect();
+      const x = clientX - rect.left;
+      const y = clientY - rect.top;
+
+      panX = x - (x - panX) * (nextScale / scale);
+      panY = y - (y - panY) * (nextScale / scale);
+    }
+    scale = nextScale;
   }
 
   function handleWheel(e: WheelEvent) {
     e.preventDefault();
-    const zoomFactor = 1.1;
-    let nextScale = scale;
-    if (e.deltaY < 0) {
-      nextScale = Math.min(scale * zoomFactor, 2.5);
-    } else {
-      nextScale = Math.max(scale / zoomFactor, 0.2);
-    }
-
-    if (canvasContainerElement) {
-      const rect = canvasContainerElement.getBoundingClientRect();
-      const mouseX = e.clientX - rect.left;
-      const mouseY = e.clientY - rect.top;
-
-      panX = mouseX - (mouseX - panX) * (nextScale / scale);
-      panY = mouseY - (mouseY - panY) * (nextScale / scale);
-    }
-
-    scale = nextScale;
+    zoomAt(e.clientX, e.clientY, e.deltaY < 0 ? scale * 1.1 : scale / 1.1);
   }
 
   function zoomIn() {
@@ -462,7 +318,8 @@
       scale = Math.max(0.3, Math.min(scaleX, scaleY, 1.2));
 
       panX = (rect.width - contentWidth * scale) / 2 - minX * scale;
-      panY = (rect.y - contentHeight * scale) / 4 - minY * scale + 64;
+      // Centre vertically, but never slide under the toolbar.
+      panY = Math.max(64, (rect.height - contentHeight * scale) / 2) - minY * scale;
     }
   }
 
@@ -560,11 +417,7 @@
 
   function openQuickAddSibling(sourceNode: any) {
     if (!sourceNode) return;
-    const parentRels = data.tree.nodes
-      .flatMap((n: any) => n.relationsAsSource)
-      .filter((r: any) => r.targetId === sourceNode.id && r.type === "PARENT_CHILD");
-
-    if (parentRels.length === 0) {
+    if (!relations.parents.has(sourceNode.id)) {
       toast.error(m.cannot_add_sibling_error());
       return;
     }
@@ -613,8 +466,7 @@
       selectedNodeId = null;
       await invalidateAll();
     } catch (err) {
-      toast.error(m.delete_member_failed());
-      console.error(err);
+      toastError(m.delete_member_failed(), err);
     }
   }
 
@@ -636,8 +488,7 @@
       toast.success(m.delete_relationship_success());
       await invalidateAll();
     } catch (err) {
-      toast.error(m.delete_relationship_failed());
-      console.error(err);
+      toastError(m.delete_relationship_failed(), err);
     }
   }
 
@@ -646,17 +497,18 @@
   });
 </script>
 
-<div class="flex-1 flex min-h-0 relative overflow-hidden">
+<div class="flex-1 flex flex-col md:flex-row min-h-0 relative overflow-hidden">
   <!-- Main Zoomable Panning Canvas -->
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
   <div
     bind:this={canvasContainerElement}
-    class="flex-1 min-h-0 bg-muted/30 select-none outline-none relative overflow-hidden cursor-grab active:cursor-grabbing"
-    onmousedown={handleMouseDown}
-    onmousemove={handleMouseMove}
-    onmouseup={handleMouseUp}
-    onmouseleave={handleMouseUp}
+    class="flex-1 min-h-0 bg-muted/30 select-none touch-none outline-none relative overflow-hidden cursor-grab active:cursor-grabbing"
+    onpointerdown={handlePointerDown}
+    onpointermove={handlePointerMove}
+    onpointerup={handlePointerEnd}
+    onpointercancel={handlePointerEnd}
+    onpointerleave={handlePointerEnd}
     onwheel={handleWheel}
     tabindex="0"
   >
@@ -680,7 +532,7 @@
             <path d="M 0 0 L 10 5 L 0 10 z" fill="#94a3b8" />
           </marker>
         </defs>
-        {#each layout.renderEdges as edge}
+        {#each layout.renderEdges as edge (edge.id)}
           <path
             d={edge.path}
             fill="none"
@@ -697,18 +549,10 @@
       </svg>
 
       <!-- Member Node Cards -->
-      {#each layout.renderNodes as node}
-        {@const hasChildren = data.tree.nodes.some((child: any) =>
-          child.relationsAsTarget.some(
-            (rel: any) => rel.sourceId === node.id && rel.type === "PARENT_CHILD",
-          ),
-        )}
+      {#each layout.renderNodes as node (node.id)}
+        {@const hasChildren = relations.children.has(node.id)}
         {@const isCollapsed = collapsedNodes.has(node.id)}
-        {@const hasParents = data.tree.nodes.some((parent: any) =>
-          parent.relationsAsSource.some(
-            (rel: any) => rel.targetId === node.id && rel.type === "PARENT_CHILD",
-          ),
-        )}
+        {@const hasParents = relations.parents.has(node.id)}
         {@const isAncestorsCollapsed = collapsedAncestors.has(node.id)}
 
         <div
@@ -723,7 +567,7 @@
               }}
               class="absolute -top-3 left-1/2 -translate-x-1/2 w-6 h-6 rounded-full bg-background border shadow-md flex items-center justify-center cursor-pointer hover:bg-muted hover:scale-110 transition-all z-20 transition-opacity duration-200 {isAncestorsCollapsed
                 ? 'opacity-100'
-                : 'opacity-0 group-hover:opacity-100'}"
+                : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100'}"
               title={isAncestorsCollapsed ? m.expand_ancestors() : m.collapse_ancestors()}
             >
               {#if isAncestorsCollapsed}
@@ -740,14 +584,21 @@
               e.stopPropagation();
               hideNode(node.id);
             }}
-            class="absolute -top-3 -right-3 w-6 h-6 rounded-full bg-background border shadow-md flex items-center justify-center cursor-pointer hover:bg-rose-50 hover:scale-110 transition-all z-20 opacity-0 group-hover:opacity-100 transition-opacity duration-200"
+            class="absolute -top-3 -right-3 w-6 h-6 rounded-full bg-background border shadow-md flex items-center justify-center cursor-pointer hover:bg-rose-50 hover:scale-110 transition-all z-20 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity duration-200"
             title={m.hide_member_subtree()}
           >
             <EyeOff class="h-3 w-3 text-rose-500 font-bold" />
           </button>
 
           <Card
+            role="button"
+            tabindex={0}
             onclick={() => (selectedNodeId = node.id)}
+            onkeydown={(e: KeyboardEvent) => {
+              if (e.key !== "Enter" && e.key !== " ") return;
+              e.preventDefault();
+              selectedNodeId = node.id;
+            }}
             class="w-full h-full p-2.5 flex flex-col justify-between cursor-pointer border-t-4 border-l-2 border-r-2 border-b-2 hover:shadow-lg transition-all duration-200
               {selectedNodeId === node.id
               ? 'border-primary/90 bg-primary/5 shadow-md'
@@ -798,7 +649,7 @@
               }}
               class="absolute -bottom-3 left-1/2 -translate-x-1/2 w-6 h-6 rounded-full bg-background border shadow-md flex items-center justify-center cursor-pointer hover:bg-muted hover:scale-110 transition-all z-20 transition-opacity duration-200 {isCollapsed
                 ? 'opacity-100'
-                : 'opacity-0 group-hover:opacity-100'}"
+                : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100'}"
               title={isCollapsed ? m.expand_branch() : m.collapse_branch()}
             >
               {#if isCollapsed}
@@ -847,7 +698,9 @@
   </div>
 
   <!-- Floating Canvas Toolbar Controls (Top Left) -->
-  <div class="absolute top-6 left-6 z-10 flex items-center gap-3">
+  <div
+    class="absolute top-3 left-3 right-3 md:top-6 md:left-6 md:right-auto z-10 flex flex-wrap items-center gap-3"
+  >
     {#if data.role !== "VIEWER"}
       <Button onclick={openAddMember} class="shadow-lg flex items-center gap-2">
         <Plus class="h-4 w-4" />
@@ -899,7 +752,8 @@
         class="shadow-lg flex items-center gap-2 border-dashed border-rose-300 hover:border-rose-500 bg-background"
         onclick={() => {
           selectedNodeId = null;
-          toast.info(m.select_hidden_unhide_toast());
+          showHiddenPanel = !showHiddenPanel;
+          if (showHiddenPanel) toast.info(m.select_hidden_unhide_toast());
         }}
       >
         <EyeOff class="h-4 w-4 text-rose-500" />
@@ -909,12 +763,17 @@
   </div>
 
   <!-- Interactive Right Sidebar (Selected Profile, Details, Timeline & Kinship) -->
-  <div class="w-96 border-l bg-background flex flex-col min-h-0 z-10 sidebar-container">
+  <div
+    class="absolute inset-x-0 bottom-0 max-h-[65%] border-t shadow-2xl z-20 bg-background flex-col min-h-0 md:static md:flex md:w-96 md:max-h-none md:border-t-0 md:border-l md:shadow-none md:z-10 {selectedNode ||
+    (showHiddenPanel && userHiddenNodes.size > 0)
+      ? 'flex'
+      : 'hidden'}"
+  >
     {#if !selectedNode}
       <!-- Empty Sidebar state -->
       <div class="flex-1 flex flex-col min-h-0">
         <div
-          class="flex-1 flex flex-col items-center justify-center p-8 text-center text-muted-foreground"
+          class="flex-1 hidden md:flex flex-col items-center justify-center p-8 text-center text-muted-foreground"
         >
           <Info class="h-8 w-8 text-muted-foreground/50 mb-3" />
           <h4 class="font-semibold text-sm">
@@ -963,7 +822,9 @@
       <div class="p-6 border-b flex items-start justify-between gap-4">
         <div>
           <span class="text-xs uppercase tracking-wider font-semibold text-primary">
-            {m.gender_profile({ gender: selectedNode.gender })}
+            {m.gender_profile({
+              gender: selectedNode.gender === "MALE" ? m.gender_male() : m.gender_female(),
+            })}
           </span>
           <h3 class="font-serif text-2xl font-bold mt-1">
             {selectedNode.lastName || ""}
@@ -1218,9 +1079,10 @@
               {#each selectedSpouses as { relId, spouseNode }}
                 <div class="flex items-center justify-between p-2 rounded bg-muted/30">
                   <span
-                    >{@html m.relation_label_spouse({
-                      name: `<strong>${spouseNode.lastName || ""} ${spouseNode.firstName}</strong>`,
-                    })}</span
+                    ><RichName
+                      message={m.relation_label_spouse}
+                      name={`${spouseNode.lastName || ""} ${spouseNode.firstName}`}
+                    /></span
                   >
                   {#if data.role !== "VIEWER"}
                     <button
@@ -1239,9 +1101,10 @@
                 {#if parent}
                   <div class="flex items-center justify-between p-2 rounded bg-muted/30">
                     <span
-                      >{@html m.relation_label_parent({
-                        name: `<strong>${parent.lastName || ""} ${parent.firstName}</strong>`,
-                      })}</span
+                      ><RichName
+                        message={m.relation_label_parent}
+                        name={`${parent.lastName || ""} ${parent.firstName}`}
+                      /></span
                     >
                     {#if data.role !== "VIEWER"}
                       <button
@@ -1261,9 +1124,10 @@
                 {#if child}
                   <div class="flex items-center justify-between p-2 rounded bg-muted/30">
                     <span
-                      >{@html m.relation_label_child({
-                        name: `<strong>${child.lastName || ""} ${child.firstName}</strong>`,
-                      })}</span
+                      ><RichName
+                        message={m.relation_label_child}
+                        name={`${child.lastName || ""} ${child.firstName}`}
+                      /></span
                     >
                     {#if data.role !== "VIEWER"}
                       <button
@@ -1334,7 +1198,7 @@
                   <div
                     class="absolute -left-[21px] top-1 h-2.5 w-2.5 rounded-full border border-primary bg-background"
                   ></div>
-                  <span class="font-bold text-primary block">{event.year}</span>
+                  <span class="font-bold text-primary block">{event.year ?? "—"}</span>
                   <span class="text-muted-foreground">{event.text}</span>
                 </div>
               {/each}

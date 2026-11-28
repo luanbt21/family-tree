@@ -78,6 +78,8 @@
     { id: "e6", sourceId: "f", targetId: "me", type: "PARENT_CHILD" },
     { id: "e7", sourceId: "f", targetId: "bro", type: "PARENT_CHILD" },
     { id: "e8", sourceId: "me", targetId: "son", type: "PARENT_CHILD" },
+    { id: "e9", sourceId: "m", targetId: "me", type: "PARENT_CHILD" },
+    { id: "e10", sourceId: "m", targetId: "bro", type: "PARENT_CHILD" },
   ] as any[];
 
   let kinshipSource = $state("me");
@@ -254,7 +256,7 @@
         <LanguageSwitcher />
         <ModeToggle />
 
-        {#if data.user}
+        {#if data.signedIn}
           <a href="/trees">
             <Button size="sm" class="rounded-xl font-medium px-4">
               {currentT.dashboard_btn}
@@ -303,7 +305,7 @@
 
         <!-- CTA Buttons -->
         <div class="flex flex-col sm:flex-row gap-3 pt-2">
-          {#if data.user}
+          {#if data.signedIn}
             <a href="/trees" class="w-full sm:w-auto">
               <Button size="lg" class="w-full rounded-xl px-8 py-6 font-semibold">
                 {currentT.dashboard_btn}
@@ -767,7 +769,7 @@
       </p>
 
       <div class="pt-4 flex justify-center">
-        {#if data.user}
+        {#if data.signedIn}
           <a href="/trees">
             <Button size="lg" class="rounded-xl px-8 py-5 font-semibold">
               {currentT.dashboard_btn}

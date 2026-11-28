@@ -3,11 +3,12 @@
   import { Card } from "$lib/components/ui/card";
   import { Input } from "$lib/components/ui/input";
   import { Label } from "$lib/components/ui/label";
-  import { Plus, Trash2, Calendar, Users, Eye, Edit3, ShieldAlert } from "@lucide/svelte";
+  import { Plus, Trash2, Calendar, Users, Eye, Edit3, Settings2 } from "@lucide/svelte";
   import { toast } from "svelte-sonner";
   import { invalidateAll } from "$app/navigation";
   import { client } from "$lib";
   import { m } from "$lib/paraglide/messages.js";
+  import { toastError } from "$lib/utils/toast-error";
 
   let { data } = $props();
 
@@ -15,33 +16,45 @@
   let isSubmitting = $state(false);
   let newTreeName = $state("");
   let newTreeDesc = $state("");
+  // Set while the dialog is renaming an existing tree instead of creating one.
+  let editingTreeId = $state<string | null>(null);
 
-  async function handleCreateTree(e: SubmitEvent) {
+  function openCreate() {
+    editingTreeId = null;
+    newTreeName = "";
+    newTreeDesc = "";
+    showCreateModal = true;
+  }
+
+  function openEdit(tree: { id: string; name: string; description: string | null }) {
+    editingTreeId = tree.id;
+    newTreeName = tree.name;
+    newTreeDesc = tree.description ?? "";
+    showCreateModal = true;
+  }
+
+  async function handleSaveTree(e: SubmitEvent) {
     e.preventDefault();
     if (!newTreeName.trim()) {
       toast.error(m.tree_name_required());
       return;
     }
 
+    const editing = editingTreeId;
     isSubmitting = true;
     try {
-      const { data: resData, error } = await client.api.trees.post({
-        name: newTreeName,
-        description: newTreeDesc || undefined,
-      });
+      const fields = { name: newTreeName, description: newTreeDesc || null };
+      const { error } = editing
+        ? await client.api.trees({ id: editing }).patch(fields)
+        : await client.api.trees.post(fields);
 
-      if (error) {
-        throw new Error((error.value as string) || m.tree_create_failed());
-      }
+      if (error) throw new Error(error.value);
 
-      toast.success(m.tree_create_success());
+      toast.success(editing ? m.tree_update_success() : m.tree_create_success());
       showCreateModal = false;
-      newTreeName = "";
-      newTreeDesc = "";
       await invalidateAll(); // Reload server-side data
     } catch (err) {
-      toast.error(m.tree_create_failed());
-      console.error(err);
+      toastError(editing ? m.tree_update_failed() : m.tree_create_failed(), err);
     } finally {
       isSubmitting = false;
     }
@@ -62,8 +75,7 @@
       toast.success(m.tree_delete_success());
       await invalidateAll();
     } catch (err) {
-      toast.error(m.tree_delete_failed());
-      console.error(err);
+      toastError(m.tree_delete_failed(), err);
     }
   }
 </script>
@@ -81,7 +93,7 @@
         {m.trees_description()}
       </p>
     </div>
-    <Button onclick={() => (showCreateModal = true)} class="flex items-center gap-2 shadow-lg">
+    <Button onclick={openCreate} class="flex items-center gap-2 shadow-lg">
       <Plus class="h-4 w-4" />
       <span>{m.new_family_tree()}</span>
     </Button>
@@ -99,7 +111,7 @@
       <p class="text-muted-foreground text-sm max-w-sm mt-2 mb-6">
         {m.no_trees_desc()}
       </p>
-      <Button onclick={() => (showCreateModal = true)} class="flex items-center gap-2">
+      <Button onclick={openCreate} class="flex items-center gap-2">
         <Plus class="h-4 w-4" />
         <span>{m.create_first_tree()}</span>
       </Button>
@@ -107,7 +119,7 @@
   {:else}
     <!-- Trees Grid -->
     <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-      {#each data.trees as tree}
+      {#each data.trees as tree (tree.id)}
         <Card
           class="group relative flex flex-col overflow-hidden hover:shadow-xl hover:border-primary/40 transition-all duration-300 bg-background/50 backdrop-blur-md"
         >
@@ -133,7 +145,11 @@
                   : ''}
               "
               >
-                {tree.role}
+                {tree.role === "OWNER"
+                  ? m.role_owner()
+                  : tree.role === "EDITOR"
+                    ? m.role_editor()
+                    : m.role_viewer()}
               </span>
             </div>
 
@@ -169,6 +185,15 @@
               <Button
                 variant="outline"
                 size="icon"
+                onclick={() => openEdit(tree)}
+                title={m.edit_tree_details()}
+                aria-label={m.edit_tree_details()}
+              >
+                <Settings2 class="h-4 w-4" />
+              </Button>
+              <Button
+                variant="outline"
+                size="icon"
                 class="text-destructive hover:bg-destructive/10 hover:text-destructive hover:border-destructive/40 border-muted"
                 onclick={() => handleDeleteTree(tree.id, tree.name)}
                 title={m.delete_tree_title()}
@@ -189,10 +214,12 @@
     <div
       class="w-full max-w-md bg-background border rounded-xl shadow-2xl p-6 relative animate-in fade-in zoom-in-95 duration-200"
     >
-      <h3 class="font-serif text-2xl font-bold mb-2">{m.create_new_tree_modal_title()}</h3>
+      <h3 class="font-serif text-2xl font-bold mb-2">
+        {editingTreeId ? m.edit_tree_modal_title() : m.create_new_tree_modal_title()}
+      </h3>
       <p class="text-muted-foreground text-sm mb-4">{m.create_tree_modal_desc()}</p>
 
-      <form onsubmit={handleCreateTree} class="space-y-4">
+      <form onsubmit={handleSaveTree} class="space-y-4">
         <div class="space-y-2">
           <Label for="tree-name">{m.family_lineage_name_label()}</Label>
           <Input
@@ -225,7 +252,9 @@
             {m.cancel()}
           </Button>
           <Button type="submit" disabled={isSubmitting} class="min-w-[80px]">
-            {#if isSubmitting}
+            {#if editingTreeId}
+              {m.save_changes()}
+            {:else if isSubmitting}
               {m.creating()}
             {:else}
               {m.create()}

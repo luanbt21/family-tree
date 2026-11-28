@@ -3,7 +3,7 @@
   import { browser } from "$app/environment";
 
   interface Props {
-    siteKey: string;
+    siteKey: string | undefined;
     theme?: "light" | "dark" | "auto";
     size?: "normal" | "flexible" | "compact";
     onSuccess: (token: string) => void;
@@ -37,6 +37,10 @@
 
     const initialize = () => {
       if (!window.turnstile || !container) return;
+      if (!siteKey) {
+        console.error("PUBLIC_TURNSTILE_SITE_KEY is not set");
+        return;
+      }
 
       // Remove any existing widget before rendering a new one
       if (widgetId) {

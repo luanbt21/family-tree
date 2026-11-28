@@ -101,11 +101,11 @@ export function computeTreeLayout(
   }
 
   // Sort spouses and children of each node by birthdate chronologically (left-to-right)
-  for (const [nodeId, spouses] of spousesOf.entries()) {
+  for (const spouses of spousesOf.values()) {
     spouses.sort((a, b) => getBirthTimeById(a) - getBirthTimeById(b));
   }
 
-  for (const [parentId, kids] of childrenOf.entries()) {
+  for (const kids of childrenOf.values()) {
     kids.sort((a, b) => getBirthTimeById(a) - getBirthTimeById(b));
   }
 

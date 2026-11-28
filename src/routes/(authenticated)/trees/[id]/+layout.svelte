@@ -1,6 +1,7 @@
 <script lang="ts">
   import { page } from "$app/state";
   import { Button } from "$lib/components/ui/button";
+  import { m } from "$lib/paraglide/messages.js";
 
   let { data, children } = $props();
 
@@ -12,12 +13,14 @@
   });
 </script>
 
-<div class="h-[calc(100vh-66px)] flex flex-col min-h-0 relative overflow-hidden">
+<div class="flex-1 flex flex-col min-h-0 relative overflow-hidden">
   <!-- Workspaces sub-navigation bar -->
-  <div class="bg-background border-b px-4 py-2 flex items-center justify-between z-10 shrink-0">
-    <div class="flex items-center gap-4">
+  <div
+    class="bg-background border-b px-4 py-2 flex flex-wrap items-center justify-between gap-2 z-10 shrink-0"
+  >
+    <div class="flex items-center gap-4 min-w-0">
       <a href="/trees" class="text-sm font-medium text-muted-foreground hover:text-foreground">
-        Dashboard
+        {m.nav_dashboard()}
       </a>
       <span class="text-muted-foreground text-sm">/</span>
       <h2 class="font-serif text-lg font-bold tracking-tight line-clamp-1">
@@ -25,35 +28,18 @@
       </h2>
     </div>
 
-    <div class="flex items-center gap-1.5 bg-muted p-1 rounded-lg">
-      <a href="/trees/{data.tree.id}">
+    <nav class="flex flex-wrap items-center gap-1.5 bg-muted p-1 rounded-lg">
+      {#each [{ key: "tree", path: "", label: m.nav_visual_tree() }, { key: "members", path: "/collaborators", label: m.nav_collaborators() }, { key: "fields", path: "/custom-fields", label: m.nav_custom_fields() }] as tab (tab.key)}
         <Button
-          variant={activeTab === "tree" ? "default" : "ghost"}
+          href="/trees/{data.tree.id}{tab.path}"
+          variant={activeTab === tab.key ? "default" : "ghost"}
           size="sm"
           class="h-7 text-xs px-3"
         >
-          Visual Tree
+          {tab.label}
         </Button>
-      </a>
-      <a href="/trees/{data.tree.id}/collaborators">
-        <Button
-          variant={activeTab === "members" ? "default" : "ghost"}
-          size="sm"
-          class="h-7 text-xs px-3"
-        >
-          Collaborators
-        </Button>
-      </a>
-      <a href="/trees/{data.tree.id}/custom-fields">
-        <Button
-          variant={activeTab === "fields" ? "default" : "ghost"}
-          size="sm"
-          class="h-7 text-xs px-3"
-        >
-          Custom Fields
-        </Button>
-      </a>
-    </div>
+      {/each}
+    </nav>
   </div>
 
   {@render children()}

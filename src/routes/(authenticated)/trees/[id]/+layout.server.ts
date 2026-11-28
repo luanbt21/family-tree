@@ -18,7 +18,9 @@ export const load: LayoutServerLoad = async ({ params, locals, parent }) => {
     with: {
       members: {
         with: {
-          user: true,
+          user: {
+            columns: { id: true, name: true, email: true, image: true, username: true },
+          },
         },
       },
       nodes: {

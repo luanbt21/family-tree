@@ -1,14 +1,15 @@
 <script lang="ts">
-  import { invalidateAll } from "$app/navigation";
+  import { goto, invalidateAll } from "$app/navigation";
   import { client } from "$lib";
   import { Button } from "$lib/components/ui/button";
   import { Card } from "$lib/components/ui/card";
   import { Combobox } from "$lib/components/ui/combobox";
   import { Input } from "$lib/components/ui/input";
   import { Label } from "$lib/components/ui/label";
-  import { Trash2, UserPlus } from "@lucide/svelte";
+  import { LogOut, Trash2, UserPlus } from "@lucide/svelte";
   import { toast } from "svelte-sonner";
   import { m } from "$lib/paraglide/messages.js";
+  import { toastError } from "$lib/utils/toast-error";
 
   let { data } = $props();
 
@@ -17,6 +18,35 @@
   let isInviting = $state(false);
 
   const treeMembers = $derived(data.tree.members || []);
+
+  const roleLabels: Record<string, () => string> = {
+    OWNER: m.role_owner,
+    EDITOR: m.role_editor,
+    VIEWER: m.role_viewer,
+  };
+
+  async function handleChangeRole(memberId: string, role: string) {
+    const { error } = await client.api
+      .trees({ id: data.tree.id })
+      .members({ memberId })
+      .patch({ role });
+    if (error) toastError(m.role_update_failed(), new Error(error.value));
+    else toast.success(m.role_update_success());
+    // Reload either way, so the menu shows what is actually stored.
+    await invalidateAll();
+  }
+
+  async function handleLeave() {
+    if (!confirm(m.leave_tree_confirm({ name: data.tree.name }))) return;
+
+    const { error } = await client.api.trees({ id: data.tree.id }).leave.post();
+    if (error) {
+      toastError(m.leave_failed(), new Error(error.value));
+      return;
+    }
+    toast.success(m.leave_success());
+    await goto("/trees", { invalidateAll: true });
+  }
 
   async function handleInviteCollaborator(e: SubmitEvent) {
     e.preventDefault();
@@ -37,8 +67,7 @@
       inviteEmailOrUsername = "";
       await invalidateAll();
     } catch (err) {
-      toast.error(m.invite_failed());
-      console.error(err);
+      toastError(m.invite_failed(), err);
     } finally {
       isInviting = false;
     }
@@ -54,13 +83,12 @@
       toast.success(m.remove_success());
       await invalidateAll();
     } catch (err) {
-      toast.error(m.remove_failed());
-      console.error(err);
+      toastError(m.remove_failed(), err);
     }
   }
 </script>
 
-<div class="max-w-4xl mx-auto px-4 sm:px-6 py-8 flex-1 w-full space-y-8 overflow-y-auto">
+<div class="max-w-4xl mx-auto px-4 sm:px-6 py-8 flex-1 min-h-0 w-full space-y-8 overflow-y-auto">
   <div class="space-y-6">
     <div>
       <h3 class="font-serif text-2xl font-bold">{m.tree_collaboration_title()}</h3>
@@ -122,8 +150,8 @@
         </p>
       {:else}
         <div class="border rounded-xl divide-y bg-background overflow-hidden">
-          {#each treeMembers as tm}
-            <div class="flex items-center justify-between p-4 text-sm">
+          {#each treeMembers as tm (tm.id)}
+            <div class="flex flex-wrap items-center justify-between gap-3 p-4 text-sm">
               <div class="flex items-center gap-3">
                 <div
                   class="h-8 w-8 rounded-full bg-primary/10 flex items-center justify-center font-bold text-primary"
@@ -132,22 +160,36 @@
                 </div>
                 <div>
                   <span class="font-semibold block"
-                    >{tm.user.name || tm.user.username || "System User"}</span
+                    >{tm.user.name || tm.user.username || m.unnamed_user()}</span
                   >
                   <span class="text-xs text-muted-foreground block">{tm.user.email}</span>
                 </div>
               </div>
 
               <div class="flex items-center gap-4">
-                <span
-                  class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold uppercase tracking-wider
-                  {tm.role === 'OWNER'
-                    ? 'bg-amber-100 text-amber-800'
-                    : 'bg-blue-100 text-blue-800'}
-                "
-                >
-                  {tm.role}
-                </span>
+                {#if data.role === "OWNER" && tm.role !== "OWNER"}
+                  <div class="w-36">
+                    <Combobox
+                      id="role-{tm.id}"
+                      bind:value={() => tm.role, (role) => handleChangeRole(tm.id, role)}
+                      options={[
+                        { value: "VIEWER", label: m.role_viewer() },
+                        { value: "EDITOR", label: m.role_editor() },
+                      ]}
+                      placeholder={m.select_access_role_placeholder()}
+                      searchPlaceholder={m.search_roles_placeholder()}
+                    />
+                  </div>
+                {:else}
+                  <span
+                    class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold uppercase tracking-wider
+                    {tm.role === 'OWNER'
+                      ? 'bg-amber-100 text-amber-800'
+                      : 'bg-blue-100 text-blue-800'}"
+                  >
+                    {roleLabels[tm.role]?.() ?? tm.role}
+                  </span>
+                {/if}
 
                 {#if data.role === "OWNER" && tm.role !== "OWNER"}
                   <Button
@@ -166,5 +208,16 @@
         </div>
       {/if}
     </div>
+
+    {#if data.role !== "OWNER"}
+      <Button
+        variant="outline"
+        class="text-destructive flex items-center gap-1.5"
+        onclick={handleLeave}
+      >
+        <LogOut class="h-4 w-4" />
+        <span>{m.leave_tree()}</span>
+      </Button>
+    {/if}
   </div>
 </div>

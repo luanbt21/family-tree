@@ -9,6 +9,7 @@
   import { Plus, Trash2 } from "@lucide/svelte";
   import { toast } from "svelte-sonner";
   import { m } from "$lib/paraglide/messages.js";
+  import { toastError } from "$lib/utils/toast-error";
 
   let { data } = $props();
 
@@ -39,8 +40,7 @@
       newFieldName = "";
       await invalidateAll();
     } catch (err) {
-      toast.error(m.custom_field_create_failed());
-      console.error(err);
+      toastError(m.custom_field_create_failed(), err);
     } finally {
       isCreatingField = false;
     }
@@ -58,8 +58,7 @@
       toast.success(m.custom_field_delete_success());
       await invalidateAll();
     } catch (err) {
-      toast.error(m.custom_field_delete_failed());
-      console.error(err);
+      toastError(m.custom_field_delete_failed(), err);
     }
   }
 
@@ -81,8 +80,7 @@
       customKinshipTerm = "";
       await invalidateAll();
     } catch (err) {
-      toast.error(m.kinship_override_save_failed());
-      console.error(err);
+      toastError(m.kinship_override_save_failed(), err);
     } finally {
       isSavingKinshipTerm = false;
     }
@@ -98,13 +96,12 @@
       toast.success(m.kinship_override_remove_success());
       await invalidateAll();
     } catch (err) {
-      toast.error(m.kinship_override_remove_failed());
-      console.error(err);
+      toastError(m.kinship_override_remove_failed(), err);
     }
   }
 </script>
 
-<div class="max-w-4xl mx-auto px-4 sm:px-6 py-8 flex-1 w-full space-y-8 overflow-y-auto">
+<div class="max-w-4xl mx-auto px-4 sm:px-6 py-8 flex-1 min-h-0 w-full space-y-8 overflow-y-auto">
   <!-- CUSTOM FIELDS SECTION -->
   <div class="space-y-6">
     <div>
@@ -167,11 +164,13 @@
         </div>
       {:else}
         <div class="border rounded-xl divide-y bg-background overflow-hidden">
-          {#each data.tree.fields as field}
+          {#each data.tree.fields as field (field.id)}
             <div class="flex items-center justify-between p-4 text-sm">
               <div>
                 <span class="font-semibold block">{field.name}</span>
-                <span class="text-xs text-muted-foreground block">Type: {field.type}</span>
+                <span class="text-xs text-muted-foreground block"
+                  >{m.field_type_prefix({ type: field.type })}</span
+                >
               </div>
 
               {#if data.role === "OWNER"}
@@ -261,11 +260,13 @@
         </div>
       {:else}
         <div class="border rounded-xl divide-y bg-background overflow-hidden">
-          {#each data.tree.customTerms as term}
+          {#each data.tree.customTerms as term (term.id)}
             <div class="flex items-center justify-between p-4 text-sm">
               <div>
                 <span class="font-semibold block">{term.term}</span>
-                <span class="text-xs text-muted-foreground block">Path Key: {term.pathKey}</span>
+                <span class="text-xs text-muted-foreground block"
+                  >{m.path_key_prefix({ path: term.pathKey })}</span
+                >
               </div>
 
               {#if data.role === "OWNER"}

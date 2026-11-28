@@ -115,6 +115,7 @@ model TreeMember {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([treeId, userId])
+  @@index([userId])
   @@map("tree_member")
 }
 
@@ -153,6 +154,7 @@ model Node {
   relationsAsSource Edge[] @relation("SourceNode")
   relationsAsTarget Edge[] @relation("TargetNode")
 
+  @@index([treeId])
   @@map("node")
 }
 
@@ -181,6 +183,7 @@ model CustomFieldValue {
   field CustomField @relation(fields: [fieldId], references: [id], onDelete: Cascade)
 
   @@unique([nodeId, fieldId])
+  @@index([fieldId])
   @@map("custom_field_value")
 }
 
@@ -212,5 +215,6 @@ model Edge {
   target Node @relation("TargetNode", fields: [targetId], references: [id], onDelete: Cascade)
 
   @@unique([sourceId, targetId, type])
+  @@index([targetId])
   @@map("edge")
 }

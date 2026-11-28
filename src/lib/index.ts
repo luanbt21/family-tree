@@ -37,7 +37,10 @@ async function executeRemoteCall(path: string[], method: string, payload: any) {
       } else if (path.length === 3) {
         const id = path[2];
         if (method === "get") data = await remote.getTree(id);
+        else if (method === "patch") data = await remote.updateTree({ id, ...payload });
         else if (method === "delete") data = await remote.deleteTree(id);
+      } else if (path.length === 4 && path[3] === "leave") {
+        if (method === "post") data = await remote.leaveTree(path[2]);
       } else if (path.length === 4 && path[3] === "members") {
         const id = path[2];
         if (method === "get") data = await remote.getTreeMembers(id);
@@ -86,7 +89,8 @@ async function executeRemoteCall(path: string[], method: string, payload: any) {
 
     return { data, error: null };
   } catch (err: any) {
-    return { data: null, error: { value: err.message || "Error" } };
+    // Remote functions reject with an HttpError, which carries its message on `body`.
+    return { data: null, error: { value: err?.body?.message || err?.message || "Error" } };
   }
 }
 

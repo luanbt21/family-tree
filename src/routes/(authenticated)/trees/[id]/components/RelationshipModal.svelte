@@ -7,6 +7,8 @@
   import { X } from "@lucide/svelte";
   import { toast } from "svelte-sonner";
   import { m } from "$lib/paraglide/messages.js";
+  import { toastError } from "$lib/utils/toast-error";
+  import RichName from "$lib/components/rich-name.svelte";
 
   let {
     show = $bindable(),
@@ -46,8 +48,7 @@
       show = false;
       await invalidateAll();
     } catch (err) {
-      toast.error(m.relationship_failed());
-      console.error(err);
+      toastError(m.relationship_failed(), err);
     }
   }
 </script>
@@ -66,9 +67,10 @@
 
       <h3 class="font-serif text-2xl font-bold mb-2">{m.establish_relation_title()}</h3>
       <p class="text-muted-foreground text-sm mb-4">
-        {@html m.establish_relation_desc({
-          name: `<strong>${sourceNode?.lastName || ""} ${sourceNode?.firstName}</strong>`,
-        })}
+        <RichName
+          message={m.establish_relation_desc}
+          name={`${sourceNode?.lastName || ""} ${sourceNode?.firstName}`}
+        />
       </p>
 
       <form onsubmit={handleAddRelationship} class="space-y-4">

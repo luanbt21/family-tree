@@ -1,42 +1,65 @@
-# sv
+# GiaPhảViệt: family tree
 
-Everything you need to build a Svelte project, powered by [`sv`](https://github.com/sveltejs/cli).
+Build a family tree, share it with relatives and work out Vietnamese kinship terms.
+SvelteKit on Cloudflare Workers, with a D1 database, Better Auth and Drizzle.
 
-## Creating a project
+## Local development
 
-If you're seeing this, you've probably already done this step. Congrats!
-
-```sh
-# create a new project
-npx sv create my-app
+```bash
+pnpm install
+cp .env.example .env          # then set BETTER_AUTH_SECRET
+pnpm db:migrate --local       # create the local D1 tables
+pnpm dev
 ```
 
-To recreate this project with the same configuration:
+`.env.example` carries Cloudflare's Turnstile **test** keys, which always pass.
 
-```sh
-# recreate this project
-pnpm dlx sv@0.15.3 create --template minimal --types ts --add tailwindcss="plugins:typography,forms" sveltekit-adapter="adapter:cloudflare+cfTarget:workers" better-auth="demo:password,github" paraglide="languageTags:en, vn+demo:no" drizzle="database:d1" --install pnpm family-tree
+Without `RESEND_API_KEY` no email is sent, so verification and password reset codes
+never arrive.
+
+## Environment
+
+| Variable                                            | Needed for                                                                 |
+| --------------------------------------------------- | -------------------------------------------------------------------------- |
+| `BETTER_AUTH_SECRET`                                | Signing sessions                                                           |
+| `TURNSTILE_SECRET_KEY`, `PUBLIC_TURNSTILE_SITE_KEY` | CAPTCHA. Sign-up, sign-in and code requests are refused without the secret |
+| `RESEND_API_KEY`, `EMAIL_FROM`                      | Emailed codes                                                              |
+| `GOOGLE_*`, `GITHUB_*`                              | Social sign-in                                                             |
+
+## Roles
+
+| Role   | Can                                                                      |
+| ------ | ------------------------------------------------------------------------ |
+| Owner  | Everything, including collaborators, custom fields and deleting the tree |
+| Editor | Add, change and remove people and relationships                          |
+| Viewer | Read                                                                     |
+
+Inviting by email works only once that address is verified. Inviting by username always works.
+
+## Checks
+
+```bash
+pnpm test
+pnpm check
+pnpm lint
+pnpm build
 ```
 
-## Developing
+## Database changes
 
-Once you've created a project and installed dependencies with `npm install` (or `pnpm install` or `yarn`), start a development server:
+D1 has no interactive transactions, so use `db.batch()` and never `db.transaction()`.
 
-```sh
-npm run dev
+Edit `prisma/schema.prisma`, run `pnpm generate`, and add a SQL file under `migrations/`.
+The generator does not carry indexes into the Drizzle schema; the migration creates them.
 
-# or start the server and open the app in a new browser tab
-npm run dev -- --open
+## Deploy
+
+```bash
+pnpm db:migrate --remote
+pnpm build
+npx wrangler deploy
 ```
 
-## Building
+## Not implemented
 
-To create a production version of your app:
-
-```sh
-npm run build
-```
-
-You can preview the production build with `npm run preview`.
-
-> To deploy your app, you may need to install an [adapter](https://svelte.dev/docs/kit/adapters) for your target environment.
+Phone sign-in. No SMS provider is connected, so its endpoints are disabled.

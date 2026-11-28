@@ -20,7 +20,18 @@ const authConfig = {
       lang: { type: "string", required: false, defaultValue: "en" },
     },
   },
-  emailAndPassword: { enabled: true },
+  // A password reset signs out every existing session, including a squatter's.
+  emailAndPassword: { enabled: true, revokeSessionsOnPasswordReset: true },
+  // Sign-in methods the app does not offer. The plugins stay for their database columns.
+  disabledPaths: [
+    "/sign-in/anonymous",
+    "/delete-anonymous-user",
+    "/sign-in/phone-number",
+    "/phone-number/send-otp",
+    "/phone-number/verify",
+    "/phone-number/request-password-reset",
+    "/phone-number/reset-password",
+  ],
 } satisfies Omit<
   Parameters<typeof betterAuth>[0],
   "database" | "secret" | "baseURL" | "socialProviders" | "plugins"
@@ -38,20 +49,15 @@ export const createAuth = (
   d1: D1Database,
   origin?: string,
 ) => {
-  const captchaSecret =
-    getEnv(env, "TURNSTILE_SECRET_KEY") || "1x0000000000000000000000000000000AA";
-
   const plugins = [
     admin(),
     anonymous(),
     username(),
-    phoneNumber({
-      sendOTP: ({ phoneNumber, code }, ctx) => {
-        // TODO: Implement sending OTP code via SMS
-      },
-    }),
+    // No SMS provider is wired up, so the phone endpoints are disabled above.
+    phoneNumber({ sendOTP: () => {} }),
     emailOTP({
-      sendVerificationOTP: async ({ email, otp, type }, ctx) => {
+      sendVerificationOnSignUp: true,
+      sendVerificationOTP: async ({ email, otp, type }) => {
         const resendApiKey = getEnv(env, "RESEND_API_KEY");
         const emailFrom = getEnv(env, "EMAIL_FROM");
         if (!resendApiKey) {
@@ -63,7 +69,16 @@ export const createAuth = (
     }),
     captcha({
       provider: "cloudflare-turnstile",
-      secretKey: captchaSecret,
+      // No fallback on purpose: without a secret the protected endpoints fail closed.
+      secretKey: getEnv(env, "TURNSTILE_SECRET_KEY") ?? "",
+      endpoints: [
+        "/sign-up/email",
+        "/sign-in/email",
+        "/request-password-reset",
+        "/forget-password/email-otp",
+        "/email-otp/request-password-reset",
+        "/email-otp/send-verification-otp",
+      ],
     }),
     sveltekitCookies(getRequestEvent), // make sure this is the last plugin in the array
   ];

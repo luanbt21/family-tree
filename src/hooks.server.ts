@@ -3,7 +3,7 @@ import { getTextDirection } from "$lib/paraglide/runtime";
 import { paraglideMiddleware } from "$lib/paraglide/server";
 import { createAuth } from "$lib/server/auth";
 import { getDb } from "$lib/server/db";
-import type { Handle } from "@sveltejs/kit";
+import type { Handle, HandleServerError, HandleValidationError } from "@sveltejs/kit";
 import { sequence } from "@sveltejs/kit/hooks";
 import { svelteKitHandler } from "better-auth/svelte-kit";
 
@@ -14,7 +14,8 @@ const handleParaglide: Handle = ({ event, resolve }) =>
     return resolve(event, {
       transformPageChunk: ({ html }) =>
         html
-          .replace("%paraglide.lang%", locale)
+          // "vn" is the app's locale id; the HTML language code for Vietnamese is "vi".
+          .replace("%paraglide.lang%", locale === "vn" ? "vi" : locale)
           .replace("%paraglide.dir%", getTextDirection(locale)),
     });
   });
@@ -45,12 +46,13 @@ const handleBetterAuth: Handle = async ({ event, resolve }) => {
 
 export const handle: Handle = sequence(handleParaglide, handleBetterAuth);
 
-export const handleError = ({ error, event }) => {
+// Unexpected errors are logged, never echoed: their messages can contain SQL and internals.
+// Errors meant for users are thrown with `error()` and do not pass through here.
+export const handleError: HandleServerError = ({ error, message }) => {
   console.error("SVELTEKIT SERVER ERROR:", error);
-  if (error && typeof error === "object" && "stack" in error) {
-    console.error(error.stack);
-  }
-  return {
-    message: error instanceof Error ? error.message : "Internal Server Error",
-  };
+  return { message };
 };
+
+export const handleValidationError: HandleValidationError = ({ issues }) => ({
+  message: issues[0]?.message ?? "Invalid request",
+});

@@ -14,8 +14,9 @@
   import LanguageSwitcher from "$lib/components/language-switcher.svelte";
   import { env } from "$env/dynamic/public";
   import { Turnstile } from "$lib/components/ui/turnstile";
+  import { safeRedirect } from "$lib/utils/redirect";
 
-  const callbackURL = page.url.searchParams.get("redirect") || "/trees";
+  const callbackURL = safeRedirect(page.url.searchParams.get("redirect"));
   let pending = $state(false);
   let turnstileToken = $state("");
   let resetTurnstile: (() => void) | undefined = $state();
@@ -143,6 +144,7 @@
         <Turnstile
           siteKey={env.PUBLIC_TURNSTILE_SITE_KEY}
           onSuccess={(token) => (turnstileToken = token)}
+          onExpired={() => (turnstileToken = "")}
           bind:reset={resetTurnstile}
         />
 

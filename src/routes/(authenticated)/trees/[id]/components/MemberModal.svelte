@@ -9,6 +9,7 @@
   import { X } from "@lucide/svelte";
   import { toast } from "svelte-sonner";
   import { m } from "$lib/paraglide/messages.js";
+  import { toastError } from "$lib/utils/toast-error";
 
   interface PendingRelation {
     type: "SPOUSE" | "CHILD" | "SIBLING" | "PARENT";
@@ -45,12 +46,30 @@
     customFields: [] as Array<{ fieldId: string; value: string }>,
   });
 
+  // When adding a child, which of the person's spouses is the other parent.
+  const NO_OTHER_PARENT = "none";
+  let otherParentId = $state(NO_OTHER_PARENT);
+
+  const spouseOptions = $derived.by(() => {
+    if (pendingRelation?.type !== "CHILD") return [];
+    const sourceId = pendingRelation.sourceId;
+    const spouseIds = data.tree.nodes
+      .flatMap((n: any) => n.relationsAsSource)
+      .filter((e: any) => e.type === "SPOUSE" && [e.sourceId, e.targetId].includes(sourceId))
+      .map((e: any) => (e.sourceId === sourceId ? e.targetId : e.sourceId));
+    return data.tree.nodes
+      .filter((n: any) => spouseIds.includes(n.id))
+      .map((n: any) => ({ value: n.id, label: `${n.lastName || ""} ${n.firstName}` }));
+  });
+
   // Track the previous show status to know when it opens
   let prevShow = false;
 
   $effect(() => {
     if (show && !prevShow) {
       // Modal opened, initialize form
+      // A single spouse is the likely other parent; with several, make them choose.
+      otherParentId = spouseOptions.length === 1 ? spouseOptions[0].value : NO_OTHER_PARENT;
       if (isEditingMember && editingNodeId) {
         const node = data.tree.nodes.find((n: any) => n.id === editingNodeId);
         if (node) {
@@ -124,86 +143,45 @@
       return;
     }
 
+    if (isEditingMember && !editingNodeId) {
+      toast.error(m.no_member_selected_error());
+      return;
+    }
+
     try {
-      const payload = {
-        treeId: data.tree.id,
+      // `null` clears a stored value; leaving a key out would keep the old one.
+      const profile = {
         firstName: nodeForm.firstName,
-        lastName: nodeForm.lastName || undefined,
+        lastName: nodeForm.lastName || null,
         gender: nodeForm.gender,
         birthDate: new Date(nodeForm.birthDate).toISOString(),
-        deathDate: nodeForm.deathDate ? new Date(nodeForm.deathDate).toISOString() : undefined,
-        lunarBirthDate: nodeForm.lunarBirthDate || undefined,
-        lunarDeathDate: nodeForm.lunarDeathDate || undefined,
-        phone: nodeForm.phone || undefined,
-        email: nodeForm.email || undefined,
-        major: nodeForm.major || undefined,
-        jobPosition: nodeForm.jobPosition || undefined,
-        customFields: nodeForm.customFields,
+        deathDate: nodeForm.deathDate ? new Date(nodeForm.deathDate).toISOString() : null,
+        lunarBirthDate: nodeForm.lunarBirthDate || null,
+        lunarDeathDate: nodeForm.lunarDeathDate || null,
+        phone: nodeForm.phone || null,
+        email: nodeForm.email || null,
+        major: nodeForm.major || null,
+        jobPosition: nodeForm.jobPosition || null,
+        customFields: $state.snapshot(nodeForm.customFields),
       };
 
-      if (isEditingMember && !editingNodeId) {
-        toast.error(m.no_member_selected_error());
-        return;
-      }
-
-      const response = isEditingMember
-        ? await client.api.workspace.nodes({ id: editingNodeId! }).patch(payload)
-        : await client.api.workspace.nodes.post(payload);
-
-      if (typeof response.data === "string") {
-        toast.error(response.data);
-        return;
-      }
-
-      if (response.error) {
-        throw new Error(
-          typeof response.error.value === "string"
-            ? response.error.value
-            : response.error.value?.message || m.member_save_failed(),
-        );
-      }
-
-      const newNode = response.data;
-      if (!isEditingMember && newNode && pendingRelation) {
-        const { type, sourceId } = pendingRelation;
-
-        if (type === "SPOUSE") {
-          const { error: relError } = await client.api.workspace.edges.post({
-            sourceId,
-            targetId: newNode.id,
-            type: "SPOUSE",
-          });
-          if (relError) console.error("Failed to establish spouse connection:", relError);
-        } else if (type === "CHILD") {
-          const { error: relError } = await client.api.workspace.edges.post({
-            sourceId,
-            targetId: newNode.id,
-            type: "PARENT_CHILD",
-          });
-          if (relError) console.error("Failed to establish child connection:", relError);
-        } else if (type === "SIBLING") {
-          const parentRels = data.tree.nodes
-            .flatMap((n: any) => n.relationsAsSource)
-            .filter((r: any) => r.targetId === sourceId && r.type === "PARENT_CHILD");
-
-          for (const rel of parentRels) {
-            const { error: relError } = await client.api.workspace.edges.post({
-              sourceId: rel.sourceId,
-              targetId: newNode.id,
-              type: "PARENT_CHILD",
-            });
-            if (relError)
-              console.error(`Failed to link parent ${rel.sourceId} to sibling:`, relError);
+      // The relationship is saved with the person, so one cannot succeed without the other.
+      const relation = pendingRelation
+        ? {
+            type: pendingRelation.type,
+            sourceId: pendingRelation.sourceId,
+            otherParentId:
+              pendingRelation.type === "CHILD" && otherParentId !== NO_OTHER_PARENT
+                ? otherParentId
+                : undefined,
           }
-        } else if (type === "PARENT") {
-          const { error: relError } = await client.api.workspace.edges.post({
-            sourceId: newNode.id,
-            targetId: sourceId,
-            type: "PARENT_CHILD",
-          });
-          if (relError) console.error("Failed to establish parent connection:", relError);
-        }
-      }
+        : undefined;
+
+      const { error } = isEditingMember
+        ? await client.api.workspace.nodes({ id: editingNodeId! }).patch(profile)
+        : await client.api.workspace.nodes.post({ ...profile, treeId: data.tree.id, relation });
+
+      if (error) throw new Error(error.value);
 
       // Reset pending relation state
       pendingRelation = null;
@@ -212,8 +190,7 @@
       show = false;
       await invalidateAll();
     } catch (err) {
-      toast.error(m.member_save_failed());
-      console.error(err);
+      toastError(m.member_save_failed(), err);
     }
   }
 </script>
@@ -273,6 +250,19 @@
             />
           </div>
         </div>
+
+        {#if spouseOptions.length > 0}
+          <div class="space-y-2">
+            <Label for="node-other-parent">{m.other_parent_label()}</Label>
+            <Combobox
+              id="node-other-parent"
+              bind:value={otherParentId}
+              options={[{ value: NO_OTHER_PARENT, label: m.other_parent_none() }, ...spouseOptions]}
+              placeholder={m.other_parent_none()}
+              searchPlaceholder={m.search_placeholder()}
+            />
+          </div>
+        {/if}
 
         <!-- Dates (Gregorian and Lunar) -->
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 border-t pt-4">
@@ -354,7 +344,7 @@
               {m.bespoke_fields_title()}
             </h4>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {#each data.tree.fields as field, i}
+              {#each data.tree.fields as field, i (field.id)}
                 <div class="space-y-2">
                   <Label for={`cf-${field.id}`}>{field.name}</Label>
                   {#if field.type === "BOOLEAN"}
