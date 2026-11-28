@@ -1,6 +1,11 @@
 <script lang="ts">
   import { invalidateAll } from "$app/navigation";
-  import { client } from "$lib";
+  import {
+    createCustomField,
+    deleteCustomField,
+    deleteKinshipTerm,
+    saveKinshipTerm,
+  } from "$lib/api.remote";
   import { Button } from "$lib/components/ui/button";
   import { Card } from "$lib/components/ui/card";
   import { Combobox } from "$lib/components/ui/combobox";
@@ -9,7 +14,7 @@
   import { Plus, Trash2 } from "@lucide/svelte";
   import { toast } from "svelte-sonner";
   import { m } from "$lib/paraglide/messages.js";
-  import { toastError } from "$lib/utils/toast-error";
+  import { attempt } from "$lib/utils/toast-error";
 
   let { data } = $props();
 
@@ -20,6 +25,7 @@
 
   // Custom Kinship Overrides States
   let customKinshipPathKey = $state("");
+  let customKinshipGender = $state<"" | "MALE" | "FEMALE">("");
   let customKinshipTerm = $state("");
   let isSavingKinshipTerm = $state(false);
 
@@ -28,38 +34,21 @@
     if (!newFieldName.trim()) return;
 
     isCreatingField = true;
-    try {
-      const { error } = await client.api.workspace["custom-fields"].post({
-        treeId: data.tree.id,
-        name: newFieldName,
-        type: newFieldType,
-      });
-
-      if (error) throw new Error((error.value as string) || m.custom_field_create_failed());
-      toast.success(m.custom_field_create_success());
-      newFieldName = "";
-      await invalidateAll();
-    } catch (err) {
-      toastError(m.custom_field_create_failed(), err);
-    } finally {
-      isCreatingField = false;
-    }
+    const ok = await attempt(m.custom_field_create_failed(), () =>
+      createCustomField({ treeId: data.tree.id, name: newFieldName, type: newFieldType }),
+    );
+    isCreatingField = false;
+    if (!ok) return;
+    toast.success(m.custom_field_create_success());
+    newFieldName = "";
+    await invalidateAll();
   }
 
   async function handleDeleteField(fieldId: string) {
-    if (!confirm(m.delete_custom_field_confirm())) {
-      return;
-    }
-    try {
-      const { error } = await client.api.workspace["custom-fields"]({
-        id: fieldId,
-      }).delete();
-      if (error) throw new Error((error.value as string) || m.custom_field_delete_failed());
-      toast.success(m.custom_field_delete_success());
-      await invalidateAll();
-    } catch (err) {
-      toastError(m.custom_field_delete_failed(), err);
-    }
+    if (!confirm(m.delete_custom_field_confirm())) return;
+    if (!(await attempt(m.custom_field_delete_failed(), () => deleteCustomField(fieldId)))) return;
+    toast.success(m.custom_field_delete_success());
+    await invalidateAll();
   }
 
   async function handleSaveKinshipTerm(e: SubmitEvent) {
@@ -67,37 +56,33 @@
     if (!customKinshipPathKey || !customKinshipTerm.trim()) return;
 
     isSavingKinshipTerm = true;
-    try {
-      const { error } = await client.api.workspace["kinship-terms"].post({
-        treeId: data.tree.id,
-        pathKey: customKinshipPathKey,
-        term: customKinshipTerm,
-      });
-
-      if (error) throw new Error((error.value as string) || m.kinship_override_save_failed());
-      toast.success(m.kinship_override_save_success());
-      customKinshipPathKey = "";
-      customKinshipTerm = "";
-      await invalidateAll();
-    } catch (err) {
-      toastError(m.kinship_override_save_failed(), err);
-    } finally {
-      isSavingKinshipTerm = false;
-    }
+    const pathKey = customKinshipGender
+      ? `${customKinshipPathKey}:${customKinshipGender}`
+      : customKinshipPathKey;
+    const ok = await attempt(m.kinship_override_save_failed(), () =>
+      saveKinshipTerm({ treeId: data.tree.id, pathKey, term: customKinshipTerm }),
+    );
+    isSavingKinshipTerm = false;
+    if (!ok) return;
+    toast.success(m.kinship_override_save_success());
+    customKinshipPathKey = "";
+    customKinshipGender = "";
+    customKinshipTerm = "";
+    await invalidateAll();
   }
 
   async function handleDeleteKinshipTerm(termId: string) {
     if (!confirm(m.remove_override_confirm())) return;
-    try {
-      const { error } = await client.api.workspace["kinship-terms"]({
-        id: termId,
-      }).delete();
-      if (error) throw new Error((error.value as string) || m.kinship_override_remove_failed());
-      toast.success(m.kinship_override_remove_success());
-      await invalidateAll();
-    } catch (err) {
-      toastError(m.kinship_override_remove_failed(), err);
-    }
+    if (!(await attempt(m.kinship_override_remove_failed(), () => deleteKinshipTerm(termId))))
+      return;
+    toast.success(m.kinship_override_remove_success());
+    await invalidateAll();
+  }
+
+  function describePath(pathKey: string) {
+    const [path, gender] = pathKey.split(":");
+    if (!gender) return path;
+    return `${path} (${gender === "MALE" ? m.gender_male() : m.gender_female()})`;
   }
 </script>
 
@@ -229,6 +214,18 @@
               searchPlaceholder={m.search_paths_placeholder()}
             />
           </div>
+          <div class="w-full sm:w-32 space-y-2">
+            <Label for="term-gender">{m.gender_label()}</Label>
+            <select
+              id="term-gender"
+              class="h-9 w-full rounded-3xl border border-transparent bg-input/50 px-3 text-sm"
+              bind:value={customKinshipGender}
+            >
+              <option value="">{m.any_gender()}</option>
+              <option value="MALE">{m.gender_male()}</option>
+              <option value="FEMALE">{m.gender_female()}</option>
+            </select>
+          </div>
           <div class="flex-1 space-y-2">
             <Label for="custom-term">{m.custom_term_translation_label()}</Label>
             <Input
@@ -265,7 +262,7 @@
               <div>
                 <span class="font-semibold block">{term.term}</span>
                 <span class="text-xs text-muted-foreground block"
-                  >{m.path_key_prefix({ path: term.pathKey })}</span
+                  >{m.path_key_prefix({ path: describePath(term.pathKey) })}</span
                 >
               </div>
 

@@ -1,3 +1,4 @@
+import { loadTree } from "$lib/server/tree-data";
 import { error } from "@sveltejs/kit";
 import type { LayoutServerLoad } from "./$types";
 
@@ -13,34 +14,25 @@ export const load: LayoutServerLoad = async ({ params, locals, parent }) => {
     throw error(403, "You do not have access to this family tree.");
   }
 
-  const tree = await locals.db.query.Tree.findFirst({
-    where: (t, { eq }) => eq(t.id, id),
-    with: {
-      members: {
-        with: {
-          user: {
-            columns: { id: true, name: true, email: true, image: true, username: true },
-          },
-        },
-      },
-      nodes: {
-        with: {
-          customValues: true,
-          relationsAsSource: true,
-          relationsAsTarget: true,
-        },
-      },
-      fields: true,
-      customTerms: true,
-    },
-  });
-
+  const tree = await loadTree(locals.db, id);
   if (!tree) {
     throw error(404, "Family tree not found.");
   }
 
+  const members = await locals.db.query.TreeMember.findMany({
+    where: (tm, { eq }) => eq(tm.treeId, id),
+    with: {
+      user: { columns: { id: true, name: true, email: true, image: true, username: true } },
+    },
+  });
+
+  // Only the owner needs the link; it grants read access to anyone who has it.
+  const { shareToken, ...publicFields } = tree;
+
   return {
-    tree,
+    tree: { ...publicFields, members },
     role: membership.role,
+    shareToken: membership.role === "OWNER" ? shareToken : null,
+    remindMemorials: membership.remindMemorials,
   };
 };

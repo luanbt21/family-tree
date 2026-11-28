@@ -1,10 +1,29 @@
+import { isBornBefore } from "./dates";
 import { type TreeLayoutNode, type TreeLayoutEdge } from "./tree-layout";
 
 export interface KinshipResult {
   path: string[];
   termVi: string;
   termEn: string;
+  /** True when the tree owner's own word is being used. */
+  custom?: boolean;
 }
+
+export type Dialect = "north" | "south";
+
+// Words that differ in the South. Everything else is shared.
+const SOUTHERN: Record<string, string> = {
+  Bố: "Ba",
+  Mẹ: "Má",
+  "Bố vợ": "Ba vợ",
+  "Mẹ vợ": "Má vợ",
+  "Bố chồng": "Ba chồng",
+  "Mẹ chồng": "Má chồng",
+  "Bố dượng / Bố kế": "Dượng / Ba kế",
+  "Dì ghẻ / Mẹ kế": "Dì ghẻ / Má kế",
+  "Cụ ông": "Ông cố",
+  "Cụ bà": "Bà cố",
+};
 
 export function calculateKinship(
   sourceId: string,
@@ -12,15 +31,20 @@ export function calculateKinship(
   nodes: TreeLayoutNode[],
   edges: TreeLayoutEdge[],
   customTerms: { pathKey: string; term: string }[] = [],
+  dialect: Dialect = "north",
 ): KinshipResult {
   const result = getStandardKinship(sourceId, targetId, nodes, edges);
   const pathKey = result.path.join(".");
-  const override = customTerms.find((ct) => ct.pathKey === pathKey);
+  const gender = nodes.find((n) => n.id === targetId)?.gender;
+  // A term written for one gender ("PARENT:FEMALE") beats the general one.
+  const override =
+    customTerms.find((ct) => ct.pathKey === `${pathKey}:${gender}`) ??
+    customTerms.find((ct) => ct.pathKey === pathKey);
   if (override) {
-    return {
-      ...result,
-      termVi: override.term,
-    };
+    return { ...result, termVi: override.term, termEn: override.term, custom: true };
+  }
+  if (dialect === "south") {
+    return { ...result, termVi: SOUTHERN[result.termVi] ?? result.termVi };
   }
   return result;
 }
@@ -134,22 +158,17 @@ function getStandardKinship(
 
   // 4. Sibling (Parent -> Child)
   if (pathStr.length === 2 && pathStr[0] === "PARENT" && pathStr[1] === "CHILD") {
-    // Sibling
     const sourceNode = nodeMap.get(sourceId)!;
-    const isOlder = new Date(targetNode.birthDate) < new Date(sourceNode.birthDate);
-    if (targetGender === "MALE") {
-      return {
-        path: pathStr,
-        termVi: isOlder ? "Anh trai" : "Em trai",
-        termEn: isOlder ? "Older Brother" : "Younger Brother",
-      };
-    } else {
-      return {
-        path: pathStr,
-        termVi: isOlder ? "Chị gái" : "Em gái",
-        termEn: isOlder ? "Older Sister" : "Younger Sister",
-      };
-    }
+    const older = isBornBefore(targetNode.birthDate, sourceNode.birthDate);
+    const male = targetGender === "MALE";
+    const rank =
+      older === null ? (male ? "Anh/Em" : "Chị/Em") : older ? (male ? "Anh" : "Chị") : "Em";
+    const english = male ? "Brother" : "Sister";
+    return {
+      path: pathStr,
+      termVi: `${rank} ${male ? "trai" : "gái"}`,
+      termEn: older === null ? english : `${older ? "Older" : "Younger"} ${english}`,
+    };
   }
 
   // 5. Grandparent (Parent -> Parent)
@@ -200,17 +219,22 @@ function getStandardKinship(
     const parentNode = nodeMap.get(foundPath[0].to)!;
     const isPaternal = parentNode.gender === "MALE";
 
-    // Check if older or younger than parent
-    const parentBirth = new Date(parentNode.birthDate).getTime();
-    const targetBirth = new Date(targetNode.birthDate).getTime();
-    const isOlderThanParent = targetBirth < parentBirth;
+    const olderThanParent = isBornBefore(targetNode.birthDate, parentNode.birthDate);
 
     if (isPaternal) {
       if (targetGender === "MALE") {
         return {
           path: pathStr,
-          termVi: isOlderThanParent ? "Bác (Bên nội)" : "Chú (Bên nội)",
-          termEn: isOlderThanParent ? "Paternal Uncle (Older)" : "Paternal Uncle (Younger)",
+          termVi:
+            olderThanParent === null
+              ? "Bác/Chú (Bên nội)"
+              : olderThanParent
+                ? "Bác (Bên nội)"
+                : "Chú (Bên nội)",
+          termEn:
+            olderThanParent === null
+              ? "Paternal Uncle"
+              : `Paternal Uncle (${olderThanParent ? "Older" : "Younger"})`,
         };
       } else {
         return {
@@ -280,8 +304,8 @@ function getStandardKinship(
   // 11. In-laws and step-children
   const step = pathStr.join(".");
   const male = targetGender === "MALE";
-  const isOlderThan = (id: string) =>
-    new Date(targetNode.birthDate) < new Date(nodeMap.get(id)!.birthDate);
+  const rankFor = (older: boolean | null) =>
+    older === null ? (male ? "Anh/Em" : "Chị/Em") : older ? (male ? "Anh" : "Chị") : "Em";
 
   if (step === "CHILD.SPOUSE") {
     return {
@@ -313,8 +337,7 @@ function getStandardKinship(
   // A sibling's spouse: seniority follows the sibling, not the spouse.
   if (step === "PARENT.CHILD.SPOUSE") {
     const sibling = nodeMap.get(foundPath[1].to)!;
-    const olderSibling = new Date(sibling.birthDate) < new Date(nodeMap.get(sourceId)!.birthDate);
-    const rank = olderSibling ? (male ? "Anh" : "Chị") : "Em";
+    const rank = rankFor(isBornBefore(sibling.birthDate, nodeMap.get(sourceId)!.birthDate));
     return { path: pathStr, termVi: `${rank} ${male ? "rể" : "dâu"}`, termEn: termEnSibling };
   }
 
@@ -322,7 +345,7 @@ function getStandardKinship(
   if (step === "SPOUSE.PARENT.CHILD") {
     const spouseId = foundPath[0].to;
     const side = nodeMap.get(spouseId)!.gender === "MALE" ? "chồng" : "vợ";
-    const rank = isOlderThan(spouseId) ? (male ? "Anh" : "Chị") : "Em";
+    const rank = rankFor(isBornBefore(targetNode.birthDate, nodeMap.get(spouseId)!.birthDate));
     return { path: pathStr, termVi: `${rank} ${side}`, termEn: termEnSibling };
   }
 

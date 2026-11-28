@@ -3,6 +3,7 @@
 // For optional profile fields: `undefined` means "leave unchanged",
 // while `null` or an empty string means "clear the value".
 import * as v from "valibot";
+import { parsePartialDate } from "./utils/dates";
 
 export const id = v.pipe(v.string(), v.minLength(1), v.maxLength(64));
 
@@ -26,10 +27,19 @@ const optionalText = (label: string, max: number) =>
     ),
   );
 
-const dateString = v.pipe(
-  v.string(),
-  v.check((value) => !Number.isNaN(Date.parse(value)), "Invalid date"),
-  v.transform((value) => new Date(value)),
+/** "YYYY", "MM/YYYY", "DD/MM/YYYY" or ISO; empty means unknown. */
+const partialDate = v.optional(
+  v.nullable(
+    v.pipe(
+      v.string(),
+      v.trim(),
+      v.check(
+        (value) => !value || parsePartialDate(value) !== null,
+        "Enter a date as dd/mm/yyyy, mm/yyyy or yyyy",
+      ),
+      v.transform((value) => (value ? parsePartialDate(value) : null)),
+    ),
+  ),
 );
 
 export const memberRole = v.picklist(["EDITOR", "VIEWER"], "Role must be EDITOR or VIEWER");
@@ -54,7 +64,11 @@ export const deleteTreeMemberSchema = v.object({ id, memberId: id });
 
 const optionalProfileFields = {
   lastName: optionalText("Last name", 100),
-  deathDate: v.optional(v.nullable(dateString)),
+  birthDate: partialDate,
+  deathDate: partialDate,
+  deceased: v.optional(v.boolean()),
+  biography: optionalText("Biography", 5000),
+  burialPlace: optionalText("Burial place", 300),
   lunarBirthDate: optionalText("Lunar birth date", 50),
   lunarDeathDate: optionalText("Lunar death date", 50),
   phone: optionalText("Phone", 50),
@@ -80,7 +94,6 @@ export const createNodeSchema = v.object({
   treeId: id,
   firstName: requiredText("First name", 100),
   gender,
-  birthDate: dateString,
   ...optionalProfileFields,
   // Links the new person to an existing one in the same atomic write.
   relation: v.optional(
@@ -97,7 +110,6 @@ export const updateNodeSchema = v.object({
   payload: v.object({
     firstName: v.optional(requiredText("First name", 100)),
     gender: v.optional(gender),
-    birthDate: v.optional(dateString),
     ...optionalProfileFields,
   }),
 });
@@ -120,7 +132,59 @@ export const saveKinshipTermSchema = v.object({
   pathKey: v.pipe(
     v.string(),
     v.maxLength(100),
-    v.regex(/^(SPOUSE|PARENT|CHILD)(\.(SPOUSE|PARENT|CHILD))*$/, "Unknown relationship path"),
+    // An optional ":MALE" / ":FEMALE" limits the term to relatives of that gender.
+    v.regex(
+      /^(SPOUSE|PARENT|CHILD)(\.(SPOUSE|PARENT|CHILD))*(:(MALE|FEMALE))?$/,
+      "Unknown relationship path",
+    ),
   ),
   term: requiredText("Term", 100),
+});
+
+export const updateEdgeSchema = v.object({
+  id,
+  married: partialDate,
+  divorced: v.optional(v.boolean()),
+  /** Which marriage this is: 1 for vợ cả / first, 2 for the second, and so on. */
+  order: v.optional(v.nullable(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(20)))),
+});
+
+export const setPhotoSchema = v.object({
+  nodeId: id,
+  contentType: v.picklist(["image/jpeg", "image/png", "image/webp"], "Unsupported image type"),
+  data: v.pipe(
+    v.string(),
+    v.maxLength(300_000, "The image is too large"),
+    v.regex(/^[A-Za-z0-9+/]+={0,2}$/, "Invalid image data"),
+  ),
+});
+
+export const setReminderSchema = v.object({ treeId: id, enabled: v.boolean() });
+
+export const importSchema = v.object({
+  treeId: id,
+  people: v.pipe(
+    v.array(
+      v.object({
+        ref: v.pipe(v.string(), v.minLength(1), v.maxLength(100)),
+        firstName: requiredText("First name", 100),
+        gender,
+        ...v.pick(v.object(optionalProfileFields), [
+          "lastName",
+          "birthDate",
+          "deathDate",
+          "deceased",
+          "biography",
+          "burialPlace",
+          "lunarDeathDate",
+        ]).entries,
+      }),
+    ),
+    v.minLength(1, "The file has no people"),
+    v.maxLength(1000, "Import at most 1000 people at a time"),
+  ),
+  links: v.pipe(
+    v.array(v.object({ sourceRef: v.string(), targetRef: v.string(), type: edgeType })),
+    v.maxLength(4000, "Too many relationships"),
+  ),
 });

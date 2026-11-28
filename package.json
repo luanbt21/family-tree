@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite dev",
     "build": "vite build",
-    "preview": "wrangler dev .svelte-kit/cloudflare/_worker.js --port 4173",
+    "preview": "wrangler dev --port 4173",
     "prepare": "svelte-kit sync || echo ''",
     "generate": "prisma generate && node scripts/fix-drizzle-schema.js",
     "check": "wrangler types --check --env-file .env.example && svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",

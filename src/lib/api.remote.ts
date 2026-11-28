@@ -1,4 +1,5 @@
-import { command, getRequestEvent, query } from "$app/server";
+import { command, getRequestEvent } from "$app/server";
+import { activityEntry, type ActivityAction } from "$lib/server/activity";
 import type { DbClient } from "$lib/server/db";
 import {
   CustomField,
@@ -6,6 +7,7 @@ import {
   CustomKinshipTerm,
   Edge,
   Node,
+  NodePhoto,
   Tree,
   TreeMember,
 } from "$lib/server/db/schema";
@@ -39,6 +41,21 @@ function getContext() {
   return { db: event.locals.db as DbClient, user };
 }
 
+/** Records who did what, for the tree's history page. */
+function record(
+  db: DbClient,
+  user: { name: string },
+  treeId: string,
+  action: ActivityAction,
+  subject: string,
+  nodeId?: string,
+) {
+  return activityEntry(db, { treeId, userName: user.name, action, subject, nodeId });
+}
+
+const fullName = (node: { firstName: string; lastName?: string | null }) =>
+  `${node.lastName ?? ""} ${node.firstName}`.trim();
+
 // Helper to check user membership and role in a tree
 async function requireRole(
   db: DbClient,
@@ -55,7 +72,9 @@ async function requireRole(
 }
 
 async function findNode(db: DbClient, nodeId: string) {
-  return db.query.Node.findFirst({ where: (n, { eq }) => eq(n.id, nodeId) });
+  return db.query.Node.findFirst({
+    where: (n, { and, eq, isNull }) => and(eq(n.id, nodeId), isNull(n.deletedAt)),
+  });
 }
 
 async function requireNodeInTree(db: DbClient, nodeId: string, treeId: string) {
@@ -106,18 +125,6 @@ const newEdge = (sourceId: string, targetId: string, type: "PARENT_CHILD" | "SPO
 // TREES REMOTE FUNCTIONS
 // =========================================================================
 
-export const getTrees = query(async () => {
-  const { db, user } = getContext();
-  const treeMemberships = await db.query.TreeMember.findMany({
-    where: (tm, { eq }) => eq(tm.userId, user.id),
-    with: { tree: true },
-  });
-  return treeMemberships.map((mt: any) => ({
-    ...mt.tree,
-    role: mt.role,
-  }));
-});
-
 export const createTree = command(schemas.createTreeSchema, async ({ name, description }) => {
   const { db, user } = getContext();
   const treeId = crypto.randomUUID();
@@ -131,6 +138,7 @@ export const createTree = command(schemas.createTreeSchema, async ({ name, descr
       treeId,
       userId: user.id,
       role: "OWNER",
+      remindMemorials: false,
       createdAt: now,
     }),
   ]);
@@ -150,52 +158,12 @@ export const updateTree = command(schemas.updateTreeSchema, async ({ id, name, d
   return updated;
 });
 
-export const getTree = query(schemas.id, async (id) => {
-  const { db, user } = getContext();
-  const access = await requireRole(
-    db,
-    user.id,
-    id,
-    ANY_ROLE,
-    "You do not have access to this family tree.",
-  );
-
-  const treeData = await db.query.Tree.findFirst({
-    where: (t, { eq }) => eq(t.id, id),
-    with: {
-      nodes: {
-        with: {
-          customValues: true,
-          relationsAsSource: true,
-          relationsAsTarget: true,
-        },
-      },
-      fields: true,
-      customTerms: true,
-    },
-  });
-
-  if (!treeData) error(404, "Family tree not found.");
-
-  return { tree: treeData, role: access.role };
-});
-
 export const deleteTree = command(schemas.id, async (id) => {
   const { db, user } = getContext();
   await requireRole(db, user.id, id, ["OWNER"], "Only the tree owner can delete this family tree.");
 
   await db.delete(Tree).where(eq(Tree.id, id));
   return { success: true, message: "Family tree deleted successfully." };
-});
-
-export const getTreeMembers = query(schemas.id, async (id) => {
-  const { db, user } = getContext();
-  await requireRole(db, user.id, id, ANY_ROLE, "Access denied.");
-
-  return db.query.TreeMember.findMany({
-    where: (tm, { eq }) => eq(tm.treeId, id),
-    with: { user: { columns: memberUserColumns } },
-  });
 });
 
 export const addTreeMember = command(
@@ -227,13 +195,17 @@ export const addTreeMember = command(
     if (existingMember) error(409, "User is already a member of this tree.");
 
     const memberId = crypto.randomUUID();
-    await db.insert(TreeMember).values({
-      id: memberId,
-      treeId: id,
-      userId: targetUser.id,
-      role,
-      createdAt: new Date(),
-    });
+    await db.batch([
+      db.insert(TreeMember).values({
+        id: memberId,
+        treeId: id,
+        userId: targetUser.id,
+        role,
+        remindMemorials: false,
+        createdAt: new Date(),
+      }),
+      record(db, user, id, "member.add", `${targetUser.name} (${role})`),
+    ]);
 
     return db.query.TreeMember.findFirst({
       where: (tm, { eq }) => eq(tm.id, memberId),
@@ -251,12 +223,15 @@ export const updateTreeMember = command(
     const target = await requireMember(db, id, memberId);
     if (target.role === "OWNER") error(403, "The owner's role cannot be changed.");
 
-    const [updated] = await db
-      .update(TreeMember)
-      .set({ role })
-      .where(eq(TreeMember.id, target.id))
-      .returning();
-    return updated;
+    const person = await db.query.User.findFirst({
+      where: (u, { eq }) => eq(u.id, target.userId),
+      columns: { name: true },
+    });
+    await db.batch([
+      db.update(TreeMember).set({ role }).where(eq(TreeMember.id, target.id)),
+      record(db, user, id, "member.role", `${person?.name ?? ""} (${role})`),
+    ]);
+    return { ...target, role };
   },
 );
 
@@ -269,7 +244,14 @@ export const deleteTreeMember = command(
     const target = await requireMember(db, id, memberId);
     if (target.role === "OWNER") error(403, "The owner cannot be removed.");
 
-    await db.delete(TreeMember).where(eq(TreeMember.id, target.id));
+    const person = await db.query.User.findFirst({
+      where: (u, { eq }) => eq(u.id, target.userId),
+      columns: { name: true },
+    });
+    await db.batch([
+      db.delete(TreeMember).where(eq(TreeMember.id, target.id)),
+      record(db, user, id, "member.remove", person?.name ?? ""),
+    ]);
     return { success: true, message: "Collaborator removed successfully." };
   },
 );
@@ -300,6 +282,8 @@ export const createNode = command(schemas.createNodeSchema, async (input) => {
 
   const nodeId = crypto.randomUUID();
   const now = new Date();
+  // A recorded date of death implies the person has died.
+  const deceased = Boolean(profile.deceased || profile.deathDate || profile.lunarDeathDate);
   const { toSet } = await prepareCustomValues(db, treeId, customFields);
 
   const edges: ReturnType<typeof newEdge>[] = [];
@@ -318,9 +302,11 @@ export const createNode = command(schemas.createNodeSchema, async (input) => {
         edges.push(newEdge(otherParentId, nodeId, "PARENT_CHILD"));
       }
     } else {
-      const parents = await db.query.Edge.findMany({
+      const links = await db.query.Edge.findMany({
         where: (e, { and, eq }) => and(eq(e.targetId, sourceId), eq(e.type, "PARENT_CHILD")),
+        with: { source: { columns: { deletedAt: true } } },
       });
+      const parents = links.filter((link) => !link.source.deletedAt);
       if (parents.length === 0) error(400, "Add a parent before adding a sibling.");
       for (const parent of parents) {
         edges.push(newEdge(parent.sourceId, nodeId, "PARENT_CHILD"));
@@ -329,11 +315,14 @@ export const createNode = command(schemas.createNodeSchema, async (input) => {
   }
 
   const statements: Statements = [
-    db.insert(Node).values({ ...profile, id: nodeId, treeId, createdAt: now, updatedAt: now }),
+    db
+      .insert(Node)
+      .values({ ...profile, deceased, id: nodeId, treeId, createdAt: now, updatedAt: now }),
     ...toSet.map((cv) =>
       db.insert(CustomFieldValue).values({ id: crypto.randomUUID(), nodeId, ...cv }),
     ),
     ...edges.map((edge) => db.insert(Edge).values(edge)),
+    record(db, user, treeId, "node.create", fullName(profile), nodeId),
   ];
   await db.batch(statements);
 
@@ -351,6 +340,14 @@ export const updateNode = command(schemas.updateNodeSchema, async ({ id, payload
 
   const { customFields, ...profile } = payload;
   const { toSet, toClear } = await prepareCustomValues(db, targetNode.treeId, customFields);
+
+  // Marking someone as living forgets their death details; recording one marks them dead.
+  if (profile.deceased === false) {
+    profile.deathDate = null;
+    profile.lunarDeathDate = null;
+  } else if (profile.deathDate || profile.lunarDeathDate) {
+    profile.deceased = true;
+  }
 
   // Drizzle skips `undefined` columns and writes `null` ones.
   const statements: Statements = [
@@ -372,6 +369,7 @@ export const updateNode = command(schemas.updateNodeSchema, async ({ id, payload
         .delete(CustomFieldValue)
         .where(and(eq(CustomFieldValue.nodeId, id), eq(CustomFieldValue.fieldId, fieldId))),
     ),
+    record(db, user, targetNode.treeId, "node.update", fullName({ ...targetNode, ...profile }), id),
   ];
   await db.batch(statements);
 
@@ -387,8 +385,49 @@ export const deleteNode = command(schemas.id, async (id) => {
   if (!targetNode) error(404, "Family member not found.");
   await requireRole(db, user.id, targetNode.treeId, CAN_EDIT, NO_EDIT_PERMISSION);
 
-  await db.delete(Node).where(eq(Node.id, id));
+  // Kept, with their relationships, so the history page can bring them back.
+  await db.batch([
+    db.update(Node).set({ deletedAt: new Date() }).where(eq(Node.id, id)),
+    record(db, user, targetNode.treeId, "node.delete", fullName(targetNode), id),
+  ]);
   return { success: true, message: "Member deleted successfully." };
+});
+
+export const restoreNode = command(schemas.id, async (id) => {
+  const { db, user } = getContext();
+  const node = await db.query.Node.findFirst({ where: (n, { eq }) => eq(n.id, id) });
+  if (!node?.deletedAt) error(404, "Family member not found.");
+  await requireRole(db, user.id, node.treeId, CAN_EDIT, NO_EDIT_PERMISSION);
+
+  await db.batch([
+    db.update(Node).set({ deletedAt: null }).where(eq(Node.id, id)),
+    record(db, user, node.treeId, "node.restore", fullName(node), id),
+  ]);
+  return { success: true };
+});
+
+export const setPhoto = command(schemas.setPhotoSchema, async ({ nodeId, contentType, data }) => {
+  const { db, user } = getContext();
+  const node = await findNode(db, nodeId);
+  if (!node) error(404, "Family member not found.");
+  await requireRole(db, user.id, node.treeId, CAN_EDIT, NO_EDIT_PERMISSION);
+
+  const updatedAt = new Date();
+  await db
+    .insert(NodePhoto)
+    .values({ nodeId, contentType, data, updatedAt })
+    .onConflictDoUpdate({ target: NodePhoto.nodeId, set: { contentType, data, updatedAt } });
+  return { success: true };
+});
+
+export const removePhoto = command(schemas.id, async (nodeId) => {
+  const { db, user } = getContext();
+  const node = await findNode(db, nodeId);
+  if (!node) error(404, "Family member not found.");
+  await requireRole(db, user.id, node.treeId, CAN_EDIT, NO_EDIT_PERMISSION);
+
+  await db.delete(NodePhoto).where(eq(NodePhoto.nodeId, nodeId));
+  return { success: true };
 });
 
 export const createEdge = command(
@@ -426,24 +465,55 @@ export const createEdge = command(
       }
     }
 
-    const [edge] = await db
-      .insert(Edge)
-      .values({ ...newEdge(sourceId, targetId, type), order })
-      .returning();
+    const edge = { ...newEdge(sourceId, targetId, type), order };
+    await db.batch([
+      db.insert(Edge).values(edge),
+      record(db, user, treeId, "edge.create", `${fullName(sourceNode)} · ${fullName(targetNode)}`),
+    ]);
     return edge;
+  },
+);
+
+async function requireEdge(db: DbClient, userId: string, edgeId: string) {
+  const edge = await db.query.Edge.findFirst({
+    where: (e, { eq }) => eq(e.id, edgeId),
+    with: { source: true, target: true },
+  });
+  if (!edge) error(404, "Relationship not found.");
+  await requireRole(db, userId, edge.source.treeId, CAN_EDIT, NO_EDIT_PERMISSION);
+  return {
+    edge,
+    treeId: edge.source.treeId,
+    subject: `${fullName(edge.source)} · ${fullName(edge.target)}`,
+  };
+}
+
+export const updateEdge = command(
+  schemas.updateEdgeSchema,
+  async ({ id, married, divorced, order }) => {
+    const { db, user } = getContext();
+    const { edge, treeId, subject } = await requireEdge(db, user.id, id);
+    if (edge.type !== "SPOUSE") error(400, "Only marriages have these details.");
+
+    await db.batch([
+      db
+        .update(Edge)
+        .set({ order, metadata: JSON.stringify({ married: married ?? null, divorced }) })
+        .where(eq(Edge.id, id)),
+      record(db, user, treeId, "edge.update", subject),
+    ]);
+    return { success: true };
   },
 );
 
 export const deleteEdge = command(schemas.id, async (id) => {
   const { db, user } = getContext();
-  const targetEdge = await db.query.Edge.findFirst({
-    where: (e, { eq }) => eq(e.id, id),
-    with: { source: true },
-  });
-  if (!targetEdge) error(404, "Relationship not found.");
-  await requireRole(db, user.id, targetEdge.source.treeId, CAN_EDIT, NO_EDIT_PERMISSION);
+  const { treeId, subject } = await requireEdge(db, user.id, id);
 
-  await db.delete(Edge).where(eq(Edge.id, id));
+  await db.batch([
+    db.delete(Edge).where(eq(Edge.id, id)),
+    record(db, user, treeId, "edge.delete", subject),
+  ]);
   return { success: true, message: "Relationship removed successfully." };
 });
 
@@ -492,15 +562,6 @@ export const deleteCustomField = command(schemas.id, async (id) => {
   return { success: true, message: "Custom field deleted successfully." };
 });
 
-export const getKinshipTerms = query(schemas.id, async (id) => {
-  const { db, user } = getContext();
-  await requireRole(db, user.id, id, ANY_ROLE, "Access denied.");
-
-  return db.query.CustomKinshipTerm.findMany({
-    where: (ckt, { eq }) => eq(ckt.treeId, id),
-  });
-});
-
 export const saveKinshipTerm = command(
   schemas.saveKinshipTermSchema,
   async ({ treeId, pathKey, term }) => {
@@ -541,4 +602,114 @@ export const deleteKinshipTerm = command(schemas.id, async (id) => {
 
   await db.delete(CustomKinshipTerm).where(eq(CustomKinshipTerm.id, id));
   return { success: true, message: "Custom kinship term removed successfully." };
+});
+
+// =========================================================================
+// SHARING, REMINDERS AND IMPORT
+// =========================================================================
+
+export const createShareLink = command(schemas.id, async (treeId) => {
+  const { db, user } = getContext();
+  await requireRole(db, user.id, treeId, ["OWNER"], "Only the owner can share this tree.");
+
+  // A new link replaces the old one, which stops working.
+  const bytes = crypto.getRandomValues(new Uint8Array(24));
+  const token = Buffer.from(bytes).toString("base64url");
+  await db.batch([
+    db.update(Tree).set({ shareToken: token }).where(eq(Tree.id, treeId)),
+    record(db, user, treeId, "tree.share", ""),
+  ]);
+  return { token };
+});
+
+export const removeShareLink = command(schemas.id, async (treeId) => {
+  const { db, user } = getContext();
+  await requireRole(db, user.id, treeId, ["OWNER"], "Only the owner can share this tree.");
+
+  await db.batch([
+    db.update(Tree).set({ shareToken: null }).where(eq(Tree.id, treeId)),
+    record(db, user, treeId, "tree.unshare", ""),
+  ]);
+  return { success: true };
+});
+
+export const setReminder = command(schemas.setReminderSchema, async ({ treeId, enabled }) => {
+  const { db, user } = getContext();
+  const membership = await requireRole(
+    db,
+    user.id,
+    treeId,
+    ANY_ROLE,
+    "You do not have access to this family tree.",
+  );
+  if (enabled && !user.emailVerified) error(400, "Verify your email to receive reminders.");
+
+  await db
+    .update(TreeMember)
+    .set({ remindMemorials: enabled })
+    .where(eq(TreeMember.id, membership.id));
+  return { success: true };
+});
+
+/** D1 allows 100 bound values per statement, so rows are inserted in small groups. */
+function chunks<T>(items: T[], size: number): T[][] {
+  return Array.from({ length: Math.ceil(items.length / size) }, (_, i) =>
+    items.slice(i * size, (i + 1) * size),
+  );
+}
+
+export const importPeople = command(schemas.importSchema, async ({ treeId, people, links }) => {
+  const { db, user } = getContext();
+  await requireRole(db, user.id, treeId, CAN_EDIT, NO_EDIT_PERMISSION);
+
+  const ids = new Map(people.map((p) => [p.ref, crypto.randomUUID()]));
+  if (ids.size !== people.length) error(400, "Two people in the file share an id.");
+
+  const now = new Date();
+  const nodes = people.map((p) => ({
+    id: ids.get(p.ref)!,
+    treeId,
+    firstName: p.firstName,
+    lastName: p.lastName ?? null,
+    gender: p.gender,
+    birthDate: p.birthDate ?? null,
+    deathDate: p.deathDate ?? null,
+    deceased: Boolean(p.deceased || p.deathDate || p.lunarDeathDate),
+    lunarDeathDate: p.lunarDeathDate ?? null,
+    biography: p.biography ?? null,
+    burialPlace: p.burialPlace ?? null,
+    createdAt: now,
+    updatedAt: now,
+  }));
+
+  const seen = new Set<string>();
+  const parentLinks: { sourceId: string; targetId: string }[] = [];
+  const edges: ReturnType<typeof newEdge>[] = [];
+  for (const { sourceRef, targetRef, type } of links) {
+    const sourceId = ids.get(sourceRef);
+    const targetId = ids.get(targetRef);
+    if (!sourceId || !targetId || sourceId === targetId) continue;
+
+    const pair = type === "SPOUSE" ? [sourceId, targetId].sort() : [sourceId, targetId];
+    const key = `${type}:${pair.join(":")}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+
+    if (type === "PARENT_CHILD") {
+      if (wouldCreateCycle(parentLinks, sourceId, targetId)) {
+        error(400, "The file makes someone their own ancestor.");
+      }
+      parentLinks.push({ sourceId, targetId });
+    }
+    edges.push(newEdge(sourceId, targetId, type));
+  }
+
+  const statements = [
+    ...chunks(nodes, 6).map((rows) => db.insert(Node).values(rows)),
+    ...chunks(edges, 20).map((rows) => db.insert(Edge).values(rows)),
+    record(db, user, treeId, "tree.import", String(nodes.length)),
+  ] as unknown as Statements;
+  await db.batch(statements);
+
+  return { people: nodes.length, relationships: edges.length };
 });

@@ -6,9 +6,10 @@
   import { Plus, Trash2, Calendar, Users, Eye, Edit3, Settings2 } from "@lucide/svelte";
   import { toast } from "svelte-sonner";
   import { invalidateAll } from "$app/navigation";
-  import { client } from "$lib";
+  import { createTree, deleteTree, updateTree } from "$lib/api.remote";
+  import * as Dialog from "$lib/components/ui/dialog";
   import { m } from "$lib/paraglide/messages.js";
-  import { toastError } from "$lib/utils/toast-error";
+  import { attempt } from "$lib/utils/toast-error";
 
   let { data } = $props();
 
@@ -42,41 +43,23 @@
 
     const editing = editingTreeId;
     isSubmitting = true;
-    try {
-      const fields = { name: newTreeName, description: newTreeDesc || null };
-      const { error } = editing
-        ? await client.api.trees({ id: editing }).patch(fields)
-        : await client.api.trees.post(fields);
+    const fields = { name: newTreeName, description: newTreeDesc || null };
+    const ok = await attempt(editing ? m.tree_update_failed() : m.tree_create_failed(), () =>
+      editing ? updateTree({ id: editing, ...fields }) : createTree(fields),
+    );
+    isSubmitting = false;
+    if (!ok) return;
 
-      if (error) throw new Error(error.value);
-
-      toast.success(editing ? m.tree_update_success() : m.tree_create_success());
-      showCreateModal = false;
-      await invalidateAll(); // Reload server-side data
-    } catch (err) {
-      toastError(editing ? m.tree_update_failed() : m.tree_create_failed(), err);
-    } finally {
-      isSubmitting = false;
-    }
+    toast.success(editing ? m.tree_update_success() : m.tree_create_success());
+    showCreateModal = false;
+    await invalidateAll(); // Reload server-side data
   }
 
   async function handleDeleteTree(id: string, name: string) {
-    if (!confirm(m.tree_delete_confirm({ name }))) {
-      return;
-    }
-
-    try {
-      const { error } = await client.api.trees({ id }).delete();
-
-      if (error) {
-        throw new Error((error.value as string) || m.tree_delete_failed());
-      }
-
-      toast.success(m.tree_delete_success());
-      await invalidateAll();
-    } catch (err) {
-      toastError(m.tree_delete_failed(), err);
-    }
+    if (!confirm(m.tree_delete_confirm({ name }))) return;
+    if (!(await attempt(m.tree_delete_failed(), () => deleteTree(id)))) return;
+    toast.success(m.tree_delete_success());
+    await invalidateAll();
   }
 </script>
 
@@ -208,60 +191,56 @@
   {/if}
 </div>
 
-<!-- Simple Create Modal (Fallback layout when Dialog triggers aren't global) -->
-{#if showCreateModal}
-  <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-    <div
-      class="w-full max-w-md bg-background border rounded-xl shadow-2xl p-6 relative animate-in fade-in zoom-in-95 duration-200"
-    >
-      <h3 class="font-serif text-2xl font-bold mb-2">
+<Dialog.Root bind:open={showCreateModal}>
+  <Dialog.Content>
+    <Dialog.Header>
+      <Dialog.Title class="font-serif text-2xl font-bold">
         {editingTreeId ? m.edit_tree_modal_title() : m.create_new_tree_modal_title()}
-      </h3>
-      <p class="text-muted-foreground text-sm mb-4">{m.create_tree_modal_desc()}</p>
+      </Dialog.Title>
+      <Dialog.Description>{m.create_tree_modal_desc()}</Dialog.Description>
+    </Dialog.Header>
+    <form onsubmit={handleSaveTree} class="space-y-4">
+      <div class="space-y-2">
+        <Label for="tree-name">{m.family_lineage_name_label()}</Label>
+        <Input
+          id="tree-name"
+          placeholder="e.g., Nguyễn Gia Tộc, Trần Family Tree"
+          bind:value={newTreeName}
+          required
+          disabled={isSubmitting}
+        />
+      </div>
 
-      <form onsubmit={handleSaveTree} class="space-y-4">
-        <div class="space-y-2">
-          <Label for="tree-name">{m.family_lineage_name_label()}</Label>
-          <Input
-            id="tree-name"
-            placeholder="e.g., Nguyễn Gia Tộc, Trần Family Tree"
-            bind:value={newTreeName}
-            required
-            disabled={isSubmitting}
-          />
-        </div>
+      <div class="space-y-2">
+        <Label for="tree-desc">{m.tree_desc_label()}</Label>
+        <textarea
+          id="tree-desc"
+          placeholder={m.tree_desc_placeholder()}
+          bind:value={newTreeDesc}
+          disabled={isSubmitting}
+          class="flex min-h-[80px] w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+        ></textarea>
+      </div>
 
-        <div class="space-y-2">
-          <Label for="tree-desc">{m.tree_desc_label()}</Label>
-          <textarea
-            id="tree-desc"
-            placeholder={m.tree_desc_placeholder()}
-            bind:value={newTreeDesc}
-            disabled={isSubmitting}
-            class="flex min-h-[80px] w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
-          ></textarea>
-        </div>
-
-        <div class="flex justify-end gap-3 pt-2">
-          <Button
-            type="button"
-            variant="ghost"
-            onclick={() => (showCreateModal = false)}
-            disabled={isSubmitting}
-          >
-            {m.cancel()}
-          </Button>
-          <Button type="submit" disabled={isSubmitting} class="min-w-[80px]">
-            {#if editingTreeId}
-              {m.save_changes()}
-            {:else if isSubmitting}
-              {m.creating()}
-            {:else}
-              {m.create()}
-            {/if}
-          </Button>
-        </div>
-      </form>
-    </div>
-  </div>
-{/if}
+      <div class="flex justify-end gap-3 pt-2">
+        <Button
+          type="button"
+          variant="ghost"
+          onclick={() => (showCreateModal = false)}
+          disabled={isSubmitting}
+        >
+          {m.cancel()}
+        </Button>
+        <Button type="submit" disabled={isSubmitting} class="min-w-[80px]">
+          {#if editingTreeId}
+            {m.save_changes()}
+          {:else if isSubmitting}
+            {m.creating()}
+          {:else}
+            {m.create()}
+          {/if}
+        </Button>
+      </div>
+    </form>
+  </Dialog.Content>
+</Dialog.Root>

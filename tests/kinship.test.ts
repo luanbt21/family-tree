@@ -8,7 +8,7 @@ const person = (id: string, gender: "MALE" | "FEMALE", year: number): TreeLayout
   gender,
   firstName: id,
   lastName: null,
-  birthDate: `${year}-01-01`,
+  birthDate: year ? String(year) : null,
   deathDate: null,
 });
 const parentOf = (sourceId: string, targetId: string): TreeLayoutEdge => ({
@@ -69,3 +69,17 @@ for (const [from, to, en, vi] of cases) {
     assert.equal(result.termVi, vi);
   });
 }
+
+test("southern wording, gendered overrides and unknown birth years", () => {
+  assert.equal(calculateKinship("me", "mum", people, links, [], "south").termVi, "Má");
+  const custom = [
+    { pathKey: "PARENT", term: "Thầy" },
+    { pathKey: "PARENT:FEMALE", term: "U" },
+  ];
+  assert.equal(calculateKinship("me", "mum", people, links, custom).termVi, "U");
+  assert.equal(calculateKinship("me", "dad", people, links, custom).termVi, "Thầy");
+
+  const unknown = [...people, person("baby", "MALE", 0)];
+  const siblings = [...links, parentOf("dad", "baby")];
+  assert.equal(calculateKinship("me", "baby", unknown, siblings).termVi, "Anh/Em trai");
+});

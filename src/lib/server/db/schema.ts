@@ -97,6 +97,7 @@ export const Tree = sqliteTable("tree", {
     .default(sql`uuid(4)`),
   name: text("name").notNull(),
   description: text("description"),
+  shareToken: text("share_token").unique(),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
     .notNull()
     .default(sql`(strftime('%s', 'now') * 1000)`),
@@ -113,6 +114,7 @@ export const TreeMember = sqliteTable(
     treeId: text("tree_id").notNull(),
     userId: text("user_id").notNull(),
     role: text("role").notNull(),
+    remindMemorials: int("remind_memorials", { mode: "boolean" }).notNull(),
     createdAt: integer("created_at", { mode: "timestamp_ms" })
       .notNull()
       .default(sql`(strftime('%s', 'now') * 1000)`),
@@ -151,10 +153,14 @@ export const Node = sqliteTable(
     lastName: text("last_name"),
     gender: text("gender").notNull(),
     idCardNumber: text("id_card_number"),
-    birthDate: integer("birth_date", { mode: "timestamp_ms" }).notNull(),
-    deathDate: integer("death_date", { mode: "timestamp_ms" }),
+    birthDate: text("birth_date"),
+    deathDate: text("death_date"),
+    deceased: int("deceased", { mode: "boolean" }).notNull(),
     lunarBirthDate: text("lunar_birth_date"),
     lunarDeathDate: text("lunar_death_date"),
+    biography: text("biography"),
+    burialPlace: text("burial_place"),
+    deletedAt: integer("deleted_at", { mode: "timestamp_ms" }),
     phone: text("phone"),
     email: text("email"),
     major: text("major"),
@@ -294,6 +300,52 @@ export const Edge = sqliteTable(
   }),
 );
 
+export const NodePhoto = sqliteTable(
+  "node_photo",
+  {
+    nodeId: text("node_id").notNull().primaryKey(),
+    contentType: text("content_type").notNull(),
+    data: text("data").notNull(),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (NodePhoto) => ({
+    node_photo_node_fkey: foreignKey({
+      name: "node_photo_node_fkey",
+      columns: [NodePhoto.nodeId],
+      foreignColumns: [Node.id],
+    })
+      .onDelete("cascade")
+      .onUpdate("cascade"),
+  }),
+);
+
+export const Activity = sqliteTable(
+  "activity",
+  {
+    id: text("id")
+      .notNull()
+      .primaryKey()
+      .default(sql`uuid(4)`),
+    treeId: text("tree_id").notNull(),
+    userName: text("user_name").notNull(),
+    action: text("action").notNull(),
+    subject: text("subject").notNull(),
+    nodeId: text("node_id"),
+    createdAt: integer("created_at", { mode: "timestamp_ms" })
+      .notNull()
+      .default(sql`(strftime('%s', 'now') * 1000)`),
+  },
+  (Activity) => ({
+    activity_tree_fkey: foreignKey({
+      name: "activity_tree_fkey",
+      columns: [Activity.treeId],
+      foreignColumns: [Tree.id],
+    })
+      .onDelete("cascade")
+      .onUpdate("cascade"),
+  }),
+);
+
 export const UserRelations = relations(User, ({ many }) => ({
   sessions: many(Session, {
     relationName: "SessionToUser",
@@ -335,6 +387,9 @@ export const TreeRelations = relations(Tree, ({ many }) => ({
   customTerms: many(CustomKinshipTerm, {
     relationName: "CustomKinshipTermToTree",
   }),
+  activities: many(Activity, {
+    relationName: "ActivityToTree",
+  }),
 }));
 
 export const TreeMemberRelations = relations(TreeMember, ({ one }) => ({
@@ -358,6 +413,9 @@ export const NodeRelations = relations(Node, ({ one, many }) => ({
   }),
   customValues: many(CustomFieldValue, {
     relationName: "CustomFieldValueToNode",
+  }),
+  photo: many(NodePhoto, {
+    relationName: "NodeToNodePhoto",
   }),
   relationsAsSource: many(Edge, {
     relationName: "SourceNode",
@@ -409,5 +467,21 @@ export const EdgeRelations = relations(Edge, ({ one }) => ({
     relationName: "TargetNode",
     fields: [Edge.targetId],
     references: [Node.id],
+  }),
+}));
+
+export const NodePhotoRelations = relations(NodePhoto, ({ one }) => ({
+  node: one(Node, {
+    relationName: "NodeToNodePhoto",
+    fields: [NodePhoto.nodeId],
+    references: [Node.id],
+  }),
+}));
+
+export const ActivityRelations = relations(Activity, ({ one }) => ({
+  tree: one(Tree, {
+    relationName: "ActivityToTree",
+    fields: [Activity.treeId],
+    references: [Tree.id],
   }),
 }));

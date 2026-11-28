@@ -9,8 +9,11 @@ export const load: PageServerLoad = async ({ locals, parent }) => {
   });
 
   return {
-    trees: treeMemberships.map((mt: any) => ({
-      ...mt.tree,
+    trees: treeMemberships.map((mt) => ({
+      id: mt.tree.id,
+      name: mt.tree.name,
+      description: mt.tree.description,
+      createdAt: mt.tree.createdAt,
       role: mt.role,
     })),
   };

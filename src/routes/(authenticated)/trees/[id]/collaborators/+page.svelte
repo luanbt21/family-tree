@@ -1,6 +1,6 @@
 <script lang="ts">
   import { goto, invalidateAll } from "$app/navigation";
-  import { client } from "$lib";
+  import { addTreeMember, deleteTreeMember, leaveTree, updateTreeMember } from "$lib/api.remote";
   import { Button } from "$lib/components/ui/button";
   import { Card } from "$lib/components/ui/card";
   import { Combobox } from "$lib/components/ui/combobox";
@@ -9,7 +9,7 @@
   import { LogOut, Trash2, UserPlus } from "@lucide/svelte";
   import { toast } from "svelte-sonner";
   import { m } from "$lib/paraglide/messages.js";
-  import { toastError } from "$lib/utils/toast-error";
+  import { attempt } from "$lib/utils/toast-error";
 
   let { data } = $props();
 
@@ -26,24 +26,17 @@
   };
 
   async function handleChangeRole(memberId: string, role: string) {
-    const { error } = await client.api
-      .trees({ id: data.tree.id })
-      .members({ memberId })
-      .patch({ role });
-    if (error) toastError(m.role_update_failed(), new Error(error.value));
-    else toast.success(m.role_update_success());
+    const ok = await attempt(m.role_update_failed(), () =>
+      updateTreeMember({ id: data.tree.id, memberId, role: role as "EDITOR" | "VIEWER" }),
+    );
+    if (ok) toast.success(m.role_update_success());
     // Reload either way, so the menu shows what is actually stored.
     await invalidateAll();
   }
 
   async function handleLeave() {
     if (!confirm(m.leave_tree_confirm({ name: data.tree.name }))) return;
-
-    const { error } = await client.api.trees({ id: data.tree.id }).leave.post();
-    if (error) {
-      toastError(m.leave_failed(), new Error(error.value));
-      return;
-    }
+    if (!(await attempt(m.leave_failed(), () => leaveTree(data.tree.id)))) return;
     toast.success(m.leave_success());
     await goto("/trees", { invalidateAll: true });
   }
@@ -53,38 +46,28 @@
     if (!inviteEmailOrUsername.trim()) return;
 
     isInviting = true;
-    try {
-      const { error } = await client.api.trees({ id: data.tree.id }).members.post({
+    const ok = await attempt(m.invite_failed(), () =>
+      addTreeMember({
+        id: data.tree.id,
         emailOrUsername: inviteEmailOrUsername,
         role: inviteRole,
-      });
-
-      if (error) {
-        throw new Error((error.value as string) || m.invite_failed());
-      }
-
-      toast.success(m.invite_success());
-      inviteEmailOrUsername = "";
-      await invalidateAll();
-    } catch (err) {
-      toastError(m.invite_failed(), err);
-    } finally {
-      isInviting = false;
-    }
+      }),
+    );
+    isInviting = false;
+    if (!ok) return;
+    toast.success(m.invite_success());
+    inviteEmailOrUsername = "";
+    await invalidateAll();
   }
 
   async function handleRemoveCollaborator(memberId: string) {
     if (!confirm(m.remove_collaborator_confirm())) return;
-
-    try {
-      const { error } = await client.api.trees({ id: data.tree.id }).members({ memberId }).delete();
-
-      if (error) throw new Error((error.value as string) || m.remove_failed());
-      toast.success(m.remove_success());
-      await invalidateAll();
-    } catch (err) {
-      toastError(m.remove_failed(), err);
-    }
+    const ok = await attempt(m.remove_failed(), () =>
+      deleteTreeMember({ id: data.tree.id, memberId }),
+    );
+    if (!ok) return;
+    toast.success(m.remove_success());
+    await invalidateAll();
   }
 </script>
 

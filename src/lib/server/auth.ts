@@ -5,6 +5,7 @@ import { sveltekitCookies } from "better-auth/svelte-kit";
 import { env as privateEnv } from "$env/dynamic/private";
 import { getRequestEvent } from "$app/server";
 import { getDb } from "$lib/server/db";
+import { and, eq, inArray } from "drizzle-orm";
 import { admin, anonymous, emailOTP, phoneNumber, username, captcha } from "better-auth/plugins";
 import { sendEmailOTP } from "$lib/server/email";
 
@@ -83,8 +84,22 @@ export const createAuth = (
     sveltekitCookies(getRequestEvent), // make sure this is the last plugin in the array
   ];
 
+  /** Trees the account owns would be unreachable afterwards, so they go with it. */
+  const deleteOwnedTrees = async (user: { id: string }) => {
+    const db = getDb(d1);
+    const owned = db
+      .select({ id: dbSchema.TreeMember.treeId })
+      .from(dbSchema.TreeMember)
+      .where(and(eq(dbSchema.TreeMember.userId, user.id), eq(dbSchema.TreeMember.role, "OWNER")));
+    await db.delete(dbSchema.Tree).where(inArray(dbSchema.Tree.id, owned));
+  };
+
   return betterAuth({
     ...authConfig,
+    user: {
+      ...authConfig.user,
+      deleteUser: { enabled: true, beforeDelete: deleteOwnedTrees },
+    },
     plugins,
     baseURL: origin || getEnv(env, "ORIGIN"),
     secret: getEnv(env, "BETTER_AUTH_SECRET"),

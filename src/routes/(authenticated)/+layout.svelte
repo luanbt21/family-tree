@@ -41,8 +41,11 @@
       <!-- Navbar Right -->
       <div class="flex items-center gap-2 sm:gap-4">
         <!-- User Badge -->
-        <div
-          class="flex items-center gap-2 px-3 py-1.5 rounded-full border bg-muted/50 max-w-[200px] sm:max-w-xs"
+        <a
+          href="/account"
+          title={m.account_title()}
+          aria-label={m.account_title()}
+          class="flex items-center gap-2 px-3 py-1.5 rounded-full border bg-muted/50 hover:bg-muted max-w-[200px] sm:max-w-xs"
         >
           {#if data.user.image}
             <img
@@ -58,7 +61,7 @@
           <span class="text-sm font-medium truncate max-w-[100px] hidden sm:inline-block">
             {data.user.name || data.user.username || data.user.email}
           </span>
-        </div>
+        </a>
 
         <!-- Language Switcher -->
         <LanguageSwitcher />

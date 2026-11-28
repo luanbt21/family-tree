@@ -213,6 +213,7 @@ async function main() {
       userId: "test-user-id",
       role: "OWNER",
       createdAt: new Date("2024-05-26T00:00:00Z"),
+      remindMemorials: false,
     })
     .onConflictDoNothing();
 
@@ -237,8 +238,9 @@ async function main() {
       firstName: "An",
       lastName: "Nguyễn Văn",
       gender: "MALE",
-      birthDate: new Date("1910-01-01T00:00:00Z"),
-      deathDate: new Date("2000-01-01T00:00:00Z"),
+      birthDate: "1910-01-01",
+      deathDate: "2000-01-01",
+      deceased: true,
       lunarBirthDate: "01/11 Kỷ Dậu",
       jobPosition: "Nhà Nho",
       createdAt: new Date("2024-05-26T00:00:00Z"),
@@ -254,8 +256,9 @@ async function main() {
       firstName: "Bình",
       lastName: "Lê Thị",
       gender: "FEMALE",
-      birthDate: new Date("1915-01-01T00:00:00Z"),
-      deathDate: new Date("2005-01-01T00:00:00Z"),
+      birthDate: "1915-01-01",
+      deathDate: "2005-01-01",
+      deceased: true,
       lunarBirthDate: "12/03 Ất Mão",
       createdAt: new Date("2024-05-26T00:00:00Z"),
       updatedAt: new Date("2024-05-26T00:00:00Z"),
@@ -271,11 +274,12 @@ async function main() {
       firstName: "Cường",
       lastName: "Nguyễn Văn",
       gender: "MALE",
-      birthDate: new Date("1955-01-01T00:00:00Z"),
+      birthDate: "1955-01-01",
       phone: "0912345678",
       jobPosition: "Kỹ sư",
       createdAt: new Date("2024-05-26T00:00:00Z"),
       updatedAt: new Date("2024-05-26T00:00:00Z"),
+      deceased: false,
     })
     .onConflictDoNothing();
 
@@ -287,9 +291,10 @@ async function main() {
       firstName: "Dung",
       lastName: "Trần Thị",
       gender: "FEMALE",
-      birthDate: new Date("1958-01-01T00:00:00Z"),
+      birthDate: "1958-01-01",
       createdAt: new Date("2024-05-26T00:00:00Z"),
       updatedAt: new Date("2024-05-26T00:00:00Z"),
+      deceased: false,
     })
     .onConflictDoNothing();
 
@@ -301,10 +306,11 @@ async function main() {
       firstName: "Chiến",
       lastName: "Nguyễn Văn",
       gender: "MALE",
-      birthDate: new Date("1960-01-01T00:00:00Z"),
+      birthDate: "1960-01-01",
       jobPosition: "Đại tá quân đội",
       createdAt: new Date("2024-05-26T00:00:00Z"),
       updatedAt: new Date("2024-05-26T00:00:00Z"),
+      deceased: false,
     })
     .onConflictDoNothing();
 
@@ -317,12 +323,13 @@ async function main() {
       firstName: "Đông",
       lastName: "Nguyễn Văn",
       gender: "MALE",
-      birthDate: new Date("1985-01-01T00:00:00Z"),
+      birthDate: "1985-01-01",
       email: "dong.nguyen@example.com",
       phone: "0987654321",
       jobPosition: "Lập trình viên",
       createdAt: new Date("2024-05-26T00:00:00Z"),
       updatedAt: new Date("2024-05-26T00:00:00Z"),
+      deceased: false,
     })
     .onConflictDoNothing();
 

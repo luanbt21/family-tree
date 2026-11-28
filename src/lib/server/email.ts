@@ -1,14 +1,31 @@
 import { Resend } from "resend";
 
+export const sendEmail = async (
+  apiKey: string,
+  from: string | undefined,
+  message: { to: string; subject: string; html: string },
+) => {
+  const { data, error } = await new Resend(apiKey).emails.send({
+    from: from || "Family Tree <onboarding@resend.dev>",
+    to: [message.to],
+    subject: message.subject,
+    html: message.html,
+  });
+
+  if (error) {
+    console.error("Failed to send email:", error);
+    throw new Error(error.message);
+  }
+  return data;
+};
+
 export const sendEmailOTP = async (
   email: string,
   otp: string,
   type: string,
   resendApiKey: string,
-  emailFrom: string = "Family Tree <onboarding@resend.dev>",
+  emailFrom?: string,
 ) => {
-  const resend = new Resend(resendApiKey);
-
   let subject = "Your verification code";
   let html = `<p>Your verification code is: <strong>${otp}</strong></p>`;
 
@@ -23,17 +40,5 @@ export const sendEmailOTP = async (
     html = `<p>Your password reset code is: <strong>${otp}</strong></p>`;
   }
 
-  const { data, error } = await resend.emails.send({
-    from: emailFrom,
-    to: [email],
-    subject,
-    html,
-  });
-
-  if (error) {
-    console.error("Failed to send OTP email:", error);
-    throw new Error(error.message);
-  }
-
-  return data;
+  return sendEmail(resendApiKey, emailFrom, { to: email, subject, html });
 };

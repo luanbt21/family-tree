@@ -5,12 +5,18 @@
 
   let { data, children } = $props();
 
-  const activeTab = $derived.by(() => {
-    const path = page.url.pathname;
-    if (path.endsWith("/collaborators")) return "members";
-    if (path.endsWith("/custom-fields")) return "fields";
-    return "tree";
-  });
+  const tabs = [
+    { path: "", label: m.nav_visual_tree },
+    { path: "/memorials", label: m.nav_memorials },
+    { path: "/collaborators", label: m.nav_collaborators },
+    { path: "/custom-fields", label: m.nav_custom_fields },
+    { path: "/history", label: m.nav_history },
+    { path: "/data", label: m.nav_data },
+  ];
+
+  const activeTab = $derived(
+    tabs.findLast((tab) => tab.path && page.url.pathname.endsWith(tab.path))?.path ?? "",
+  );
 </script>
 
 <div class="flex-1 flex flex-col min-h-0 relative overflow-hidden">
@@ -29,14 +35,15 @@
     </div>
 
     <nav class="flex flex-wrap items-center gap-1.5 bg-muted p-1 rounded-lg">
-      {#each [{ key: "tree", path: "", label: m.nav_visual_tree() }, { key: "members", path: "/collaborators", label: m.nav_collaborators() }, { key: "fields", path: "/custom-fields", label: m.nav_custom_fields() }] as tab (tab.key)}
+      {#each tabs as tab (tab.path)}
         <Button
           href="/trees/{data.tree.id}{tab.path}"
-          variant={activeTab === tab.key ? "default" : "ghost"}
+          variant={activeTab === tab.path ? "default" : "ghost"}
           size="sm"
           class="h-7 text-xs px-3"
+          aria-current={activeTab === tab.path ? "page" : undefined}
         >
-          {tab.label}
+          {tab.label()}
         </Button>
       {/each}
     </nav>

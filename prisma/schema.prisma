@@ -93,6 +93,8 @@ model Tree {
   id          String   @id @default(uuid())
   name        String
   description String?
+  // Set while the tree has a public read-only link.
+  shareToken  String?  @unique @map("share_token")
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
 
@@ -100,6 +102,7 @@ model Tree {
   nodes       Node[]
   fields      CustomField[]
   customTerms CustomKinshipTerm[]
+  activities  Activity[]
 
   @@map("tree")
 }
@@ -109,6 +112,8 @@ model TreeMember {
   treeId    String   @map("tree_id")
   userId    String   @map("user_id")
   role      String // e.g., "OWNER", "EDITOR", "VIEWER"
+  // Whether this member gets giỗ reminder emails for this tree.
+  remindMemorials Boolean @default(false) @map("remind_memorials")
   createdAt DateTime @default(now()) @map("created_at")
 
   tree Tree @relation(fields: [treeId], references: [id], onDelete: Cascade)
@@ -133,10 +138,17 @@ model Node {
   lastName       String?   @map("last_name")
   gender         String // "MALE" or "FEMALE"
   idCardNumber   String?   @map("id_card_number")
-  birthDate      DateTime  @map("birth_date")
-  deathDate      DateTime? @map("death_date")
+  // "YYYY", "YYYY-MM" or "YYYY-MM-DD": ancestors' exact dates are often unknown.
+  birthDate      String?   @map("birth_date")
+  deathDate      String?   @map("death_date")
+  // True even when the date of death is unknown.
+  deceased       Boolean   @default(false)
   lunarBirthDate String?   @map("lunar_birth_date")
   lunarDeathDate String?   @map("lunar_death_date")
+  biography      String?
+  burialPlace    String?   @map("burial_place")
+  // Deleted people are kept so they can be restored.
+  deletedAt      DateTime? @map("deleted_at")
   phone          String?
   email          String?
   major          String?
@@ -149,6 +161,7 @@ model Node {
 
   // Custom field values
   customValues CustomFieldValue[]
+  photo        NodePhoto?
 
   // Relationships
   relationsAsSource Edge[] @relation("SourceNode")
@@ -217,4 +230,32 @@ model Edge {
   @@unique([sourceId, targetId, type])
   @@index([targetId])
   @@map("edge")
+}
+
+// A small portrait, resized in the browser before upload.
+model NodePhoto {
+  nodeId      String   @id @map("node_id")
+  contentType String   @map("content_type")
+  data        String // base64
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  node Node @relation(fields: [nodeId], references: [id], onDelete: Cascade)
+
+  @@map("node_photo")
+}
+
+// Who changed what in a tree.
+model Activity {
+  id        String   @id @default(uuid())
+  treeId    String   @map("tree_id")
+  userName  String   @map("user_name")
+  action    String // e.g. "node.create"
+  subject   String
+  nodeId    String?  @map("node_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  tree Tree @relation(fields: [treeId], references: [id], onDelete: Cascade)
+
+  @@index([treeId, createdAt])
+  @@map("activity")
 }

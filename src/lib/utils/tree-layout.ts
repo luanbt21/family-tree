@@ -1,10 +1,14 @@
+import { compareDates } from "./dates";
+import { generationNumbers } from "./generations";
+
 export interface TreeLayoutNode {
   id: string;
   firstName: string;
   lastName: string | null;
   gender: "MALE" | "FEMALE";
-  birthDate: Date | string;
-  deathDate: Date | string | null;
+  birthDate: string | null;
+  deathDate: string | null;
+  deceased?: boolean;
   lunarBirthDate?: string | null;
   lunarDeathDate?: string | null;
   phone?: string | null;
@@ -20,7 +24,7 @@ export interface TreeLayoutEdge {
   targetId: string;
   type: "PARENT_CHILD" | "SPOUSE";
   order: number | null;
-  metadata?: Record<string, string>;
+  metadata?: string | null;
 }
 
 export interface RenderNode {
@@ -68,17 +72,8 @@ export function computeTreeLayout(
     nodeMap.set(n.id, n);
   }
 
-  // Parse birth date safely to milliseconds
-  function getBirthTime(node: TreeLayoutNode): number {
-    if (!node.birthDate) return 0;
-    const time = new Date(node.birthDate).getTime();
-    return isNaN(time) ? 0 : time;
-  }
-
-  function getBirthTimeById(id: string): number {
-    const node = nodeMap.get(id);
-    return node ? getBirthTime(node) : 0;
-  }
+  const byBirth = (a: string, b: string) =>
+    compareDates(nodeMap.get(a)?.birthDate, nodeMap.get(b)?.birthDate);
 
   // Build graph representations
   const spousesOf = new Map<string, string[]>();
@@ -100,14 +95,26 @@ export function computeTreeLayout(
     }
   }
 
-  // Sort spouses and children of each node by birthdate chronologically (left-to-right)
-  for (const spouses of spousesOf.values()) {
-    spouses.sort((a, b) => getBirthTimeById(a) - getBirthTimeById(b));
+  // Wives and husbands go in marriage order when it is recorded, else oldest first.
+  const marriageOrder = new Map<string, number>();
+  for (const edge of edges) {
+    if (edge.type !== "SPOUSE" || edge.order == null) continue;
+    marriageOrder.set(edge.sourceId + edge.targetId, edge.order);
+    marriageOrder.set(edge.targetId + edge.sourceId, edge.order);
   }
+  for (const [nodeId, spouses] of spousesOf.entries()) {
+    spouses.sort(
+      (a, b) =>
+        (marriageOrder.get(nodeId + a) ?? 99) - (marriageOrder.get(nodeId + b) ?? 99) ||
+        byBirth(a, b),
+    );
+  }
+  for (const kids of childrenOf.values()) kids.sort(byBirth);
 
-  for (const kids of childrenOf.values()) {
-    kids.sort((a, b) => getBirthTimeById(a) - getBirthTimeById(b));
-  }
+  const generation = generationNumbers(
+    nodes.map((n) => n.id),
+    edges,
+  );
 
   const visitedInGroup = new Set<string>();
 
@@ -138,9 +145,7 @@ export function computeTreeLayout(
     }
 
     // Sort children chronologically by birthdate
-    const sortedChildren = Array.from(childrenSet).sort(
-      (a, b) => getBirthTimeById(a) - getBirthTimeById(b),
-    );
+    const sortedChildren = Array.from(childrenSet).sort(byBirth);
 
     const childGroups: FamilyGroup[] = [];
     for (const childId of sortedChildren) {
@@ -161,10 +166,12 @@ export function computeTreeLayout(
     };
   }
 
-  // Identify roots (nodes with no parents) and sort them chronologically by birthdate
+  // Roots start a line. Someone who married into a family that has parents is not one:
+  // they are placed beside their spouse.
+  const hasParents = (id: string) => (parentsOf.get(id)?.length ?? 0) > 0;
   const roots = nodes
-    .filter((n) => !parentsOf.has(n.id) || parentsOf.get(n.id)!.length === 0)
-    .sort((a, b) => getBirthTime(a) - getBirthTime(b));
+    .filter((n) => !hasParents(n.id) && !(spousesOf.get(n.id) ?? []).some(hasParents))
+    .sort((a, b) => byBirth(a.id, b.id));
 
   const rootGroups: FamilyGroup[] = [];
   for (const root of roots) {
@@ -177,7 +184,7 @@ export function computeTreeLayout(
   // Handle remaining orphan nodes that might have missed grouping (e.g. cyclic links or disconnected nodes)
   const remainingNodes = nodes
     .filter((n) => !visitedInGroup.has(n.id))
-    .sort((a, b) => getBirthTime(a) - getBirthTime(b));
+    .sort((a, b) => byBirth(a.id, b.id));
 
   for (const n of remainingNodes) {
     const group = buildFamilyGroup(n.id);
@@ -216,7 +223,7 @@ export function computeTreeLayout(
   >();
 
   // Pass 2: Assign absolute coordinates using subtree boundaries
-  function assignAbsoluteCoordinates(group: FamilyGroup, xOffset: number, level: number) {
+  function assignAbsoluteCoordinates(group: FamilyGroup, xOffset: number) {
     // xOffset is the absolute left boundary of this group's subtree.
     // Center the group's parent nodes within its subtree.
     const absoluteGroupLeft = xOffset + (group.subtreeWidth - group.width) / 2;
@@ -225,6 +232,7 @@ export function computeTreeLayout(
     for (let i = 0; i < group.memberIds.length; i++) {
       const memberId = group.memberIds[i];
       const memberX = absoluteGroupLeft + i * (nodeWidth + spouseGap);
+      const level = generation.get(memberId)! - 1;
       coords.set(memberId, {
         x: memberX,
         y: level * verticalGap,
@@ -251,7 +259,7 @@ export function computeTreeLayout(
     // Recurse down for all children, passing their specific subtree left boundary
     let currentX = childrenStart;
     for (const child of group.children) {
-      assignAbsoluteCoordinates(child, currentX, level + 1);
+      assignAbsoluteCoordinates(child, currentX);
       currentX += child.subtreeWidth + siblingGap;
     }
   }
@@ -260,7 +268,7 @@ export function computeTreeLayout(
   let currentRootX = 0;
   for (const rootGroup of rootGroups) {
     calculateSubtreeWidths(rootGroup);
-    assignAbsoluteCoordinates(rootGroup, currentRootX, 0);
+    assignAbsoluteCoordinates(rootGroup, currentRootX);
     currentRootX += rootGroup.subtreeWidth + horizontalGap;
   }
 
@@ -282,6 +290,10 @@ export function computeTreeLayout(
       primaryId: pos.primaryId,
     });
   }
+
+  const underpass = 20;
+  const adjacent = (left: { x: number; y: number }, right: { x: number; y: number }) =>
+    left.y === right.y && right.x - left.x <= nodeWidth + spouseGap + 1;
 
   // Assemble RenderEdge list (with curved connections)
   const renderEdges: RenderEdge[] = [];
@@ -305,10 +317,13 @@ export function computeTreeLayout(
       const x2 = right.x;
       const y2 = right.y + nodeHeight / 2;
 
+      const below = Math.max(left.y, right.y) + nodeHeight + underpass;
       renderEdges.push({
         id: edge.id,
         type: "SPOUSE",
-        path: `M ${x1} ${y1} L ${x2} ${y2}`,
+        path: adjacent(left, right)
+          ? `M ${x1} ${y1} L ${x2} ${y2}`
+          : `M ${left.x + nodeWidth / 2} ${left.y + nodeHeight} V ${below} H ${right.x + nodeWidth / 2} V ${right.y + nodeHeight}`,
       });
     } else if (edge.type === "PARENT_CHILD") {
       const parents = parentsOf.get(edge.targetId) || [];
@@ -321,15 +336,16 @@ export function computeTreeLayout(
         const p1 = src;
         const p2 = coords.get(spousePair)!;
 
-        const leftX = Math.min(p1.x, p2.x) + nodeWidth;
-        const rightX = Math.max(p1.x, p2.x);
-        const parentMidX = leftX + (rightX - leftX) / 2;
-        const parentMidY = p1.y + nodeHeight / 2;
+        const [left, right] = p1.x < p2.x ? [p1, p2] : [p2, p1];
+        const together = adjacent(left, right);
+        // Between the two cards, or under the further spouse when others sit between.
+        const parentMidX = together ? (left.x + nodeWidth + right.x) / 2 : right.x + nodeWidth / 2;
+        const parentMidY = together ? p1.y + nodeHeight / 2 : right.y + nodeHeight + underpass;
 
         const childTopX = tgt.x + nodeWidth / 2;
         const childTopY = tgt.y;
 
-        const dropY = parentMidY + 40;
+        const dropY = together ? parentMidY + 40 + underpass : parentMidY;
         const dy = (childTopY - dropY) / 2;
 
         const path = `M ${parentMidX} ${parentMidY} L ${parentMidX} ${dropY} C ${parentMidX} ${dropY + dy} ${childTopX} ${childTopY - dy} ${childTopX} ${childTopY}`;
