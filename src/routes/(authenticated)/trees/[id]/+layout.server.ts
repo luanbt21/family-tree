@@ -21,6 +21,8 @@ export const load: LayoutServerLoad = async ({ params, locals, parent }) => {
 
   const members = await locals.db.query.TreeMember.findMany({
     where: (tm, { eq }) => eq(tm.treeId, id),
+    // Calendar tokens are secrets; each member only ever receives their own, below.
+    columns: { calendarToken: false },
     with: {
       user: { columns: { id: true, name: true, email: true, image: true, username: true } },
     },
@@ -34,5 +36,6 @@ export const load: LayoutServerLoad = async ({ params, locals, parent }) => {
     role: membership.role,
     shareToken: membership.role === "OWNER" ? shareToken : null,
     remindMemorials: membership.remindMemorials,
+    calendarToken: membership.calendarToken,
   };
 };

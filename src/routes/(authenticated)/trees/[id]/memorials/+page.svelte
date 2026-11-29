@@ -1,6 +1,9 @@
 <script lang="ts">
   import { invalidateAll } from "$app/navigation";
   import { setReminder } from "$lib/api.remote";
+  import { googleEventUrl } from "$lib/utils/calendar";
+  import CalendarSync from "./calendar-sync.svelte";
+  import { CalendarPlus } from "@lucide/svelte";
   import { Card } from "$lib/components/ui/card";
   import { m } from "$lib/paraglide/messages.js";
   import { formatPartialDate, todayInVietnam } from "$lib/utils/dates";
@@ -33,11 +36,13 @@
     <p class="text-muted-foreground text-sm">{m.memorials_desc()}</p>
   </div>
 
+  <CalendarSync treeId={data.tree.id} token={data.calendarToken} />
+
   <Card class="p-4">
     <label class="flex items-start gap-3 text-sm">
       <input
         type="checkbox"
-        class="mt-0.5 h-4 w-4 accent-primary"
+        class="mt-0.5 h-4 w-4 rounded accent-primary text-primary"
         checked={data.remindMemorials}
         disabled={!data.user.emailVerified && !data.remindMemorials}
         onchange={toggle}
@@ -71,13 +76,33 @@
               {/if}
             </span>
           </div>
-          <div class="text-right">
-            <span class="font-semibold block">{formatPartialDate(memorial.date)}</span>
-            <span class="text-xs text-muted-foreground block">
-              {memorial.daysAway === 0
-                ? m.memorial_today()
-                : m.memorial_in_days({ days: memorial.daysAway })}
-            </span>
+          <div class="flex items-center gap-3">
+            <div class="text-right">
+              <span class="font-semibold block">{formatPartialDate(memorial.date)}</span>
+              <span class="text-xs text-muted-foreground block">
+                {memorial.daysAway === 0
+                  ? m.memorial_today()
+                  : m.memorial_in_days({ days: memorial.daysAway })}
+              </span>
+            </div>
+            <a
+              class="rounded-full border p-2 text-muted-foreground hover:bg-muted hover:text-foreground"
+              href={googleEventUrl({
+                date: memorial.date,
+                title: m.ics_memorial_title({
+                  name: fullName(memorial.person),
+                  day: memorial.lunarDay,
+                  month: memorial.lunarMonth,
+                }),
+                description: data.tree.name,
+              })}
+              target="_blank"
+              rel="noopener noreferrer"
+              title={m.calendar_add_one()}
+              aria-label={m.calendar_add_one()}
+            >
+              <CalendarPlus class="h-4 w-4" />
+            </a>
           </div>
         </li>
       {/each}

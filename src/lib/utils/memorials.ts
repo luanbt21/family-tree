@@ -51,6 +51,28 @@ function occurrence(lunarYear: number, day: number, month: number): string {
   return iso(solar);
 }
 
+/** Every giỗ in the lunar years given: the solar date differs from year to year. */
+export function memorialsInYears(people: MemorialPerson[], from: number, to: number) {
+  return people.flatMap((person) => {
+    const memorial = memorialDay(person);
+    if (!memorial) return [];
+    const died = yearOf(person.deathDate);
+    const result = [];
+    for (let lunarYear = from; lunarYear <= to; lunarYear++) {
+      // No giỗ before the death itself.
+      if (died && lunarYear <= died) continue;
+      result.push({
+        person,
+        lunarYear,
+        lunarDay: memorial.day,
+        lunarMonth: memorial.month,
+        date: occurrence(lunarYear, memorial.day, memorial.month),
+      });
+    }
+    return result;
+  });
+}
+
 /** The next giỗ of each person falling within `withinDays` of `today`, soonest first. */
 export function upcomingMemorials(
   people: MemorialPerson[],

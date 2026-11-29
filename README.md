@@ -50,6 +50,22 @@ never arrive.
 
 Inviting by email works only once that address is verified. Inviting by username always works.
 
+## Calendar sync
+
+On a tree's Events tab each member can create a private feed address
+(`/calendar/<token>.ics`) and subscribe to it from Google Calendar, Apple Calendar or
+Outlook. Giỗ move on the solar calendar each year, so the feed lists every year from last
+year to five ahead as its own event; birthdays and wedding anniversaries are optional.
+
+No Google API or OAuth is used. Google has to be able to reach the address, so
+subscribing works only on a deployed site, and Google refreshes on its own schedule.
+
+## Tree view
+
+Right-angled family lines, top-down or left-to-right, highlighting of the selected
+person's line, a minimap, and keyboard control (arrow keys, `+`, `-`, `0`). The layout is
+in `src/lib/utils/tree-layout.ts` and has no dependencies.
+
 ## Giỗ reminders
 
 `worker/index.js` wraps the SvelteKit build and runs daily at 08:00 Vietnam time (see

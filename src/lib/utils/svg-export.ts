@@ -37,10 +37,9 @@ export function treeToSvg(
       const colour = person.gender === "MALE" ? "#3b82f6" : "#f43f5e";
       const centre = box.x + box.width / 2;
       return [
-        `<rect x="${box.x}" y="${box.y}" width="${box.width}" height="${box.height}" rx="12" fill="#fff" stroke="#cbd5e1"/>`,
-        `<rect x="${box.x + 16}" y="${box.y}" width="${box.width - 32}" height="4" fill="${colour}"/>`,
-        `<text x="${centre}" y="${box.y + 42}" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a">${escape(clip(fullName(person)))}</text>`,
-        `<text x="${centre}" y="${box.y + 66}" text-anchor="middle" font-size="12" fill="#475569">${years}</text>`,
+        `<rect x="${box.x}" y="${box.y}" width="${box.width}" height="${box.height}" rx="12" fill="#fff" stroke="${colour}" stroke-width="2"/>`,
+        `<text x="${centre}" y="${box.y + 32}" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a">${escape(clip(fullName(person), box.width > 200 ? 30 : 20))}</text>`,
+        `<text x="${centre}" y="${box.y + 54}" text-anchor="middle" font-size="12" fill="#475569">${years}</text>`,
       ].join("");
     })
     .join("");

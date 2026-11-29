@@ -613,8 +613,7 @@ export const createShareLink = command(schemas.id, async (treeId) => {
   await requireRole(db, user.id, treeId, ["OWNER"], "Only the owner can share this tree.");
 
   // A new link replaces the old one, which stops working.
-  const bytes = crypto.getRandomValues(new Uint8Array(24));
-  const token = Buffer.from(bytes).toString("base64url");
+  const token = secretToken();
   await db.batch([
     db.update(Tree).set({ shareToken: token }).where(eq(Tree.id, treeId)),
     record(db, user, treeId, "tree.share", ""),
@@ -648,6 +647,38 @@ export const setReminder = command(schemas.setReminderSchema, async ({ treeId, e
     .update(TreeMember)
     .set({ remindMemorials: enabled })
     .where(eq(TreeMember.id, membership.id));
+  return { success: true };
+});
+
+/** A secret hard enough to guess that knowing it can stand for permission. */
+const secretToken = () =>
+  Buffer.from(crypto.getRandomValues(new Uint8Array(24))).toString("base64url");
+
+// Each member has their own feed address, which stops working when they lose access.
+export const createCalendarFeed = command(schemas.id, async (treeId) => {
+  const { db, user } = getContext();
+  const membership = await requireRole(
+    db,
+    user.id,
+    treeId,
+    ANY_ROLE,
+    "You do not have access to this family tree.",
+  );
+  const token = secretToken();
+  await db.update(TreeMember).set({ calendarToken: token }).where(eq(TreeMember.id, membership.id));
+  return { token };
+});
+
+export const removeCalendarFeed = command(schemas.id, async (treeId) => {
+  const { db, user } = getContext();
+  const membership = await requireRole(
+    db,
+    user.id,
+    treeId,
+    ANY_ROLE,
+    "You do not have access to this family tree.",
+  );
+  await db.update(TreeMember).set({ calendarToken: null }).where(eq(TreeMember.id, membership.id));
   return { success: true };
 });
 

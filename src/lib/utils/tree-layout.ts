@@ -1,3 +1,11 @@
+// Places a family on a plane.
+//
+// A "family group" is a person with their spouses, plus the groups of their children.
+// Subtrees are packed row by row against each other's outlines, so a short branch can
+// tuck in beside a long one instead of reserving a full-width column.
+//
+// All geometry is computed along two axes and mapped to x/y at the end:
+//   b (breadth) runs along a generation, d (depth) runs from elders to descendants.
 import { compareDates } from "./dates";
 import { generationNumbers } from "./generations";
 
@@ -15,7 +23,6 @@ export interface TreeLayoutNode {
   email?: string | null;
   major?: string | null;
   jobPosition?: string | null;
-  customValues?: Record<string, string>[];
 }
 
 export interface TreeLayoutEdge {
@@ -27,6 +34,8 @@ export interface TreeLayoutEdge {
   metadata?: string | null;
 }
 
+export type Orientation = "down" | "right";
+
 export interface RenderNode {
   id: string;
   data: TreeLayoutNode;
@@ -35,343 +44,324 @@ export interface RenderNode {
   width: number;
   height: number;
   generation: number;
-  spouses: string[]; // Spouses' node IDs
-  isSpouse?: boolean;
-  primaryId?: string;
 }
 
 export interface RenderEdge {
   id: string;
   path: string; // SVG path command (d attribute)
   type: "PARENT_CHILD" | "SPOUSE";
+  /** The parents (or one spouse) this line starts from, for highlighting. */
+  from: string[];
+  to: string;
 }
 
-interface FamilyGroup {
-  id: string;
-  primaryId: string;
-  memberIds: string[];
-  children: FamilyGroup[];
-  relX: number;
-  width: number;
-  subtreeWidth: number;
+export const METRICS = {
+  down: { breadth: 160, depth: 148, spouseGap: 28, siblingGap: 36, familyGap: 80, levelGap: 88 },
+  right: { breadth: 76, depth: 232, spouseGap: 18, siblingGap: 22, familyGap: 56, levelGap: 92 },
+} as const;
+
+const UNDERPASS = 16;
+const CORNER = 8;
+// Offsets of the shared "bus" lines, so unrelated families do not run along one another.
+const LANES = [0, -12, 12, -24, 24];
+
+type Row = { min: number; max: number };
+type Outline = Map<number, Row>;
+
+interface Block {
+  ids: string[];
+  outline: Outline;
+  /** Where the line from this block's own parents arrives. */
+  anchor: number;
 }
+
+type Point = [b: number, d: number];
 
 export function computeTreeLayout(
   nodes: TreeLayoutNode[],
   edges: TreeLayoutEdge[],
+  orientation: Orientation = "down",
 ): { renderNodes: RenderNode[]; renderEdges: RenderEdge[] } {
-  const nodeWidth = 200;
-  const nodeHeight = 90;
-  const spouseGap = 30; // Space between spouses side-by-side
-  const siblingGap = 80; // Space between sibling subtrees horizontally
-  const horizontalGap = 80; // Space between distinct root family subtrees
-  const verticalGap = 160;
-
-  const nodeMap = new Map<string, TreeLayoutNode>();
-  for (const n of nodes) {
-    nodeMap.set(n.id, n);
-  }
-
+  const size = METRICS[orientation];
+  const pitch = size.depth + size.levelGap;
+  const nodeMap = new Map(nodes.map((n) => [n.id, n]));
+  const known = edges.filter((e) => nodeMap.has(e.sourceId) && nodeMap.has(e.targetId));
   const byBirth = (a: string, b: string) =>
     compareDates(nodeMap.get(a)?.birthDate, nodeMap.get(b)?.birthDate);
 
-  // Build graph representations
   const spousesOf = new Map<string, string[]>();
-  const childrenOf = new Map<string, string[]>(); // key: parent ID, value: child IDs
-  const parentsOf = new Map<string, string[]>(); // key: child ID, value: parent IDs
+  const childrenOf = new Map<string, string[]>();
+  const parentsOf = new Map<string, string[]>();
+  const add = (map: Map<string, string[]>, key: string, value: string) => {
+    const list = map.get(key);
+    if (!list) map.set(key, [value]);
+    else if (!list.includes(value)) list.push(value);
+  };
+  const marriageOrder = new Map<string, number>();
 
-  for (const edge of edges) {
+  for (const edge of known) {
+    const { sourceId, targetId } = edge;
     if (edge.type === "SPOUSE") {
-      if (!spousesOf.has(edge.sourceId)) spousesOf.set(edge.sourceId, []);
-      if (!spousesOf.has(edge.targetId)) spousesOf.set(edge.targetId, []);
-      spousesOf.get(edge.sourceId)!.push(edge.targetId);
-      spousesOf.get(edge.targetId)!.push(edge.sourceId);
-    } else if (edge.type === "PARENT_CHILD") {
-      if (!childrenOf.has(edge.sourceId)) childrenOf.set(edge.sourceId, []);
-      childrenOf.get(edge.sourceId)!.push(edge.targetId);
-
-      if (!parentsOf.has(edge.targetId)) parentsOf.set(edge.targetId, []);
-      parentsOf.get(edge.targetId)!.push(edge.sourceId);
+      add(spousesOf, sourceId, targetId);
+      add(spousesOf, targetId, sourceId);
+      if (edge.order != null) {
+        marriageOrder.set(sourceId + targetId, edge.order);
+        marriageOrder.set(targetId + sourceId, edge.order);
+      }
+    } else {
+      add(childrenOf, sourceId, targetId);
+      add(parentsOf, targetId, sourceId);
     }
   }
-
   // Wives and husbands go in marriage order when it is recorded, else oldest first.
-  const marriageOrder = new Map<string, number>();
-  for (const edge of edges) {
-    if (edge.type !== "SPOUSE" || edge.order == null) continue;
-    marriageOrder.set(edge.sourceId + edge.targetId, edge.order);
-    marriageOrder.set(edge.targetId + edge.sourceId, edge.order);
-  }
-  for (const [nodeId, spouses] of spousesOf.entries()) {
+  for (const [id, spouses] of spousesOf) {
     spouses.sort(
       (a, b) =>
-        (marriageOrder.get(nodeId + a) ?? 99) - (marriageOrder.get(nodeId + b) ?? 99) ||
-        byBirth(a, b),
+        (marriageOrder.get(id + a) ?? 99) - (marriageOrder.get(id + b) ?? 99) || byBirth(a, b),
     );
   }
-  for (const kids of childrenOf.values()) kids.sort(byBirth);
 
   const generation = generationNumbers(
     nodes.map((n) => n.id),
-    edges,
+    known,
   );
+  const rowOf = (id: string) => generation.get(id)! - 1;
 
-  const visitedInGroup = new Set<string>();
+  // ---- Group people into families, each person exactly once.
+  interface Group {
+    members: string[];
+    children: Group[];
+  }
+  const placed = new Set<string>();
 
-  function buildFamilyGroup(primaryId: string): FamilyGroup | null {
-    if (visitedInGroup.has(primaryId) || !nodeMap.has(primaryId)) return null;
-
-    const spouses = spousesOf.get(primaryId) || [];
-    const memberIds = [primaryId];
-    visitedInGroup.add(primaryId);
-
-    // Group spouses side-by-side with the primary member
-    for (const spouseId of spouses) {
-      if (!visitedInGroup.has(spouseId) && nodeMap.has(spouseId)) {
-        memberIds.push(spouseId);
-        visitedInGroup.add(spouseId);
-      }
+  function buildGroup(primary: string): Group | null {
+    if (placed.has(primary)) return null;
+    const members = [primary];
+    placed.add(primary);
+    for (const spouse of spousesOf.get(primary) ?? []) {
+      if (placed.has(spouse)) continue;
+      members.push(spouse);
+      placed.add(spouse);
     }
 
-    // Collect all children of these parents
-    const childrenSet = new Set<string>();
-    for (const parentId of memberIds) {
-      const kids = childrenOf.get(parentId) || [];
-      for (const kidId of kids) {
-        if (nodeMap.has(kidId)) {
-          childrenSet.add(kidId);
-        }
-      }
-    }
-
-    // Sort children chronologically by birthdate
-    const sortedChildren = Array.from(childrenSet).sort(byBirth);
-
-    const childGroups: FamilyGroup[] = [];
-    for (const childId of sortedChildren) {
-      const childGroup = buildFamilyGroup(childId);
-      if (childGroup) {
-        childGroups.push(childGroup);
-      }
-    }
-
-    return {
-      id: primaryId,
-      primaryId,
-      memberIds,
-      children: childGroups,
-      relX: 0,
-      width: 0,
-      subtreeWidth: 0,
+    // Children stay in the order of their other parent, then by age, to avoid crossings.
+    const rank = (child: string) => {
+      const other = (parentsOf.get(child) ?? []).find((p) => p !== primary && members.includes(p));
+      return other ? members.indexOf(other) : 0;
     };
+    const kids = [...new Set(members.flatMap((id) => childrenOf.get(id) ?? []))].sort(
+      (a, b) => rank(a) - rank(b) || byBirth(a, b),
+    );
+    return { members, children: kids.flatMap((kid) => buildGroup(kid) ?? []) };
   }
 
   // Roots start a line. Someone who married into a family that has parents is not one:
   // they are placed beside their spouse.
   const hasParents = (id: string) => (parentsOf.get(id)?.length ?? 0) > 0;
-  const roots = nodes
-    .filter((n) => !hasParents(n.id) && !(spousesOf.get(n.id) ?? []).some(hasParents))
-    .sort((a, b) => byBirth(a.id, b.id));
+  const ids = nodes.map((n) => n.id).sort(byBirth);
+  const roots = [
+    ...ids.filter((id) => !hasParents(id) && !(spousesOf.get(id) ?? []).some(hasParents)),
+    // Anyone left over (for example in looped data) still gets a place.
+    ...ids,
+  ].flatMap((id) => buildGroup(id) ?? []);
 
-  const rootGroups: FamilyGroup[] = [];
-  for (const root of roots) {
-    const group = buildFamilyGroup(root.id);
-    if (group) {
-      rootGroups.push(group);
+  // ---- Pack the blocks.
+  const position = new Map<string, number>(); // person -> leading edge along b
+
+  function shift(block: Block, delta: number) {
+    for (const id of block.ids) position.set(id, position.get(id)! + delta);
+    for (const row of block.outline.values()) {
+      row.min += delta;
+      row.max += delta;
+    }
+    block.anchor += delta;
+  }
+
+  function widen(outline: Outline, row: number, min: number, max: number) {
+    const found = outline.get(row);
+    if (!found) outline.set(row, { min, max });
+    else {
+      found.min = Math.min(found.min, min);
+      found.max = Math.max(found.max, max);
     }
   }
 
-  // Handle remaining orphan nodes that might have missed grouping (e.g. cyclic links or disconnected nodes)
-  const remainingNodes = nodes
-    .filter((n) => !visitedInGroup.has(n.id))
-    .sort((a, b) => byBirth(a.id, b.id));
-
-  for (const n of remainingNodes) {
-    const group = buildFamilyGroup(n.id);
-    if (group) {
-      rootGroups.push(group);
-    }
-  }
-
-  // Pass 1: Recursively calculate subtree widths
-  function calculateSubtreeWidths(group: FamilyGroup) {
-    const membersCount = group.memberIds.length;
-    group.width = membersCount * nodeWidth + (membersCount - 1) * spouseGap;
-
-    if (group.children.length === 0) {
-      group.subtreeWidth = group.width;
-      return;
-    }
-
-    // Compute layout for child subtrees
-    let totalChildrenSubtreeWidth = 0;
-    for (let i = 0; i < group.children.length; i++) {
-      const child = group.children[i];
-      calculateSubtreeWidths(child);
-      totalChildrenSubtreeWidth += child.subtreeWidth;
-      if (i < group.children.length - 1) {
-        totalChildrenSubtreeWidth += siblingGap;
+  /** Sets blocks side by side, each as close to the ones before as its rows allow. */
+  function pack(blocks: Block[], gap: number): Outline {
+    const total: Outline = new Map();
+    let previousAnchor = -Infinity;
+    for (const block of blocks) {
+      let delta = -Infinity;
+      for (const [row, { min }] of block.outline) {
+        const taken = total.get(row);
+        if (taken) delta = Math.max(delta, taken.max + gap - min);
       }
+      if (delta === -Infinity) delta = 0;
+      // Keep birth order even when two branches share no row.
+      delta = Math.max(delta, previousAnchor + size.breadth + gap - block.anchor);
+      shift(block, delta);
+      for (const [row, { min, max }] of block.outline) widen(total, row, min, max);
+      previousAnchor = block.anchor;
     }
-
-    group.subtreeWidth = Math.max(group.width, totalChildrenSubtreeWidth);
+    return total;
   }
 
-  const coords = new Map<
-    string,
-    { x: number; y: number; gen: number; isSpouse: boolean; primaryId: string }
-  >();
+  function layoutGroup(group: Group): Block {
+    const children = group.children.map(layoutGroup);
+    const outline = pack(children, size.siblingGap);
+    const width = group.members.length * size.breadth + (group.members.length - 1) * size.spouseGap;
 
-  // Pass 2: Assign absolute coordinates using subtree boundaries
-  function assignAbsoluteCoordinates(group: FamilyGroup, xOffset: number) {
-    // xOffset is the absolute left boundary of this group's subtree.
-    // Center the group's parent nodes within its subtree.
-    const absoluteGroupLeft = xOffset + (group.subtreeWidth - group.width) / 2;
-
-    // Map family group members side-by-side
-    for (let i = 0; i < group.memberIds.length; i++) {
-      const memberId = group.memberIds[i];
-      const memberX = absoluteGroupLeft + i * (nodeWidth + spouseGap);
-      const level = generation.get(memberId)! - 1;
-      coords.set(memberId, {
-        x: memberX,
-        y: level * verticalGap,
-        gen: level,
-        isSpouse: i > 0,
-        primaryId: group.primaryId,
-      });
+    let start = 0;
+    if (children.length > 0) {
+      const centre = (children[0].anchor + children[children.length - 1].anchor) / 2;
+      start = centre - width / 2;
     }
+    group.members.forEach((id, i) => {
+      const at = start + i * (size.breadth + size.spouseGap);
+      position.set(id, at);
+      widen(outline, rowOf(id), at, at + size.breadth);
+    });
 
-    if (group.children.length === 0) return;
-
-    // Calculate total width of children subtrees side-by-side
-    let totalChildrenSubtreeWidth = 0;
-    for (let i = 0; i < group.children.length; i++) {
-      totalChildrenSubtreeWidth += group.children[i].subtreeWidth;
-      if (i < group.children.length - 1) {
-        totalChildrenSubtreeWidth += siblingGap;
-      }
-    }
-
-    // Center children subtrees collectively within this parent subtree
-    const childrenStart = xOffset + (group.subtreeWidth - totalChildrenSubtreeWidth) / 2;
-
-    // Recurse down for all children, passing their specific subtree left boundary
-    let currentX = childrenStart;
-    for (const child of group.children) {
-      assignAbsoluteCoordinates(child, currentX);
-      currentX += child.subtreeWidth + siblingGap;
-    }
+    return {
+      ids: [...group.members, ...children.flatMap((c) => c.ids)],
+      outline,
+      anchor: start + size.breadth / 2,
+    };
   }
 
-  // Layout all root groups horizontally
-  let currentRootX = 0;
-  for (const rootGroup of rootGroups) {
-    calculateSubtreeWidths(rootGroup);
-    assignAbsoluteCoordinates(rootGroup, currentRootX);
-    currentRootX += rootGroup.subtreeWidth + horizontalGap;
+  pack(roots.map(layoutGroup), size.familyGap);
+  const lowest = Math.min(...position.values(), Infinity);
+  for (const [id, at] of position) position.set(id, at - lowest);
+
+  // ---- Cards.
+  const toXY = ([b, d]: Point): Point => (orientation === "down" ? [b, d] : [d, b]);
+
+  const renderNodes: RenderNode[] = nodes.map((data) => {
+    const [x, y] = toXY([position.get(data.id)!, rowOf(data.id) * pitch]);
+    return {
+      id: data.id,
+      data,
+      x,
+      y,
+      width: orientation === "down" ? size.breadth : size.depth,
+      height: orientation === "down" ? size.depth : size.breadth,
+      generation: generation.get(data.id)!,
+    };
+  });
+
+  // ---- Lines.
+  const top = (id: string) => rowOf(id) * pitch;
+  const centre = (id: string) => position.get(id)! + size.breadth / 2;
+  const adjacent = (left: string, right: string) =>
+    top(left) === top(right) &&
+    position.get(right)! - position.get(left)! <= size.breadth + size.spouseGap + 1;
+  const inOrder = (a: string, b: string): [string, string] =>
+    position.get(a)! <= position.get(b)! ? [a, b] : [b, a];
+
+  /** A right-angled line with slightly rounded corners. */
+  function path(points: Point[]) {
+    const pts = points.map(toXY);
+    let d = `M ${pts[0][0]} ${pts[0][1]}`;
+    for (let i = 1; i < pts.length - 1; i++) {
+      const [px, py] = pts[i - 1];
+      const [x, y] = pts[i];
+      const [nx, ny] = pts[i + 1];
+      const before = Math.hypot(x - px, y - py);
+      const after = Math.hypot(nx - x, ny - y);
+      const r = Math.min(CORNER, before / 2, after / 2);
+      if (r === 0) continue;
+      d += ` L ${x - ((x - px) / before) * r} ${y - ((y - py) / before) * r}`;
+      d += ` Q ${x} ${y} ${x + ((nx - x) / after) * r} ${y + ((ny - y) / after) * r}`;
+    }
+    const [lx, ly] = pts[pts.length - 1];
+    return `${d} L ${lx} ${ly}`;
   }
 
-  // Assemble RenderNode list
-  const renderNodes: RenderNode[] = [];
-  for (const n of nodes) {
-    const pos = coords.get(n.id);
-    if (!pos) continue; // safety fallback for filtered nodes
-    renderNodes.push({
-      id: n.id,
-      data: n,
-      x: pos.x,
-      y: pos.y,
-      width: nodeWidth,
-      height: nodeHeight,
-      generation: pos.gen,
-      spouses: spousesOf.get(n.id) || [],
-      isSpouse: pos.isSpouse,
-      primaryId: pos.primaryId,
+  const renderEdges: RenderEdge[] = [];
+  const married = new Set<string>();
+
+  for (const edge of known) {
+    if (edge.type !== "SPOUSE") continue;
+    const [left, right] = inOrder(edge.sourceId, edge.targetId);
+    const key = `${left}|${right}`;
+    if (married.has(key)) continue;
+    married.add(key);
+
+    const middle = size.depth / 2;
+    const below = Math.max(top(left), top(right)) + size.depth + UNDERPASS;
+    renderEdges.push({
+      id: edge.id,
+      type: "SPOUSE",
+      from: [left],
+      to: right,
+      path: adjacent(left, right)
+        ? path([
+            [position.get(left)! + size.breadth, top(left) + middle],
+            [position.get(right)!, top(right) + middle],
+          ])
+        : path([
+            [centre(left), top(left) + size.depth],
+            [centre(left), below],
+            [centre(right), below],
+            [centre(right), top(right) + size.depth],
+          ]),
     });
   }
 
-  const underpass = 20;
-  const adjacent = (left: { x: number; y: number }, right: { x: number; y: number }) =>
-    left.y === right.y && right.x - left.x <= nodeWidth + spouseGap + 1;
+  // One "union" per distinct set of parents: its children share a bus line.
+  const unions = new Map<string, { parents: string[]; children: string[] }>();
+  for (const [child, parents] of parentsOf) {
+    const key = [...parents].sort().join("|");
+    const union = unions.get(key) ?? { parents, children: [] };
+    union.children.push(child);
+    unions.set(key, union);
+  }
 
-  // Assemble RenderEdge list (with curved connections)
-  const renderEdges: RenderEdge[] = [];
-  const processedSpousePairs = new Set<string>();
+  const drawn = [...unions.values()].map(({ parents, children }) => {
+    let start: Point;
+    if (parents.length > 1) {
+      const [left, right] = inOrder(parents[0], parents[1]);
+      const between = (position.get(left)! + size.breadth + position.get(right)!) / 2;
+      start = adjacent(left, right)
+        ? [between, top(left) + size.depth / 2]
+        : [centre(right), top(right) + size.depth + UNDERPASS];
+    } else {
+      start = [centre(parents[0]), top(parents[0]) + size.depth];
+    }
+    const reach = [start[0], ...children.map(centre)];
+    return {
+      parents,
+      children,
+      start,
+      row: Math.min(...children.map(rowOf)),
+      min: Math.min(...reach),
+      max: Math.max(...reach),
+    };
+  });
 
-  for (const edge of edges) {
-    const src = coords.get(edge.sourceId);
-    const tgt = coords.get(edge.targetId);
-    if (!src || !tgt) continue;
+  const laneEnds = new Map<number, number[]>(); // row -> furthest b used per lane
+  for (const union of drawn.sort((a, b) => a.row - b.row || a.min - b.min)) {
+    const ends = laneEnds.get(union.row) ?? [];
+    laneEnds.set(union.row, ends);
+    let lane = ends.findIndex((end) => end < union.min - 8);
+    if (lane === -1) lane = ends.length;
+    ends[lane] = union.max;
+    const offset = LANES[lane % LANES.length];
 
-    if (edge.type === "SPOUSE") {
-      const pairKey = [edge.sourceId, edge.targetId].sort().join("-");
-      if (processedSpousePairs.has(pairKey)) continue;
-      processedSpousePairs.add(pairKey);
-
-      const left = src.x < tgt.x ? src : tgt;
-      const right = src.x < tgt.x ? tgt : src;
-
-      const x1 = left.x + nodeWidth;
-      const y1 = left.y + nodeHeight / 2;
-      const x2 = right.x;
-      const y2 = right.y + nodeHeight / 2;
-
-      const below = Math.max(left.y, right.y) + nodeHeight + underpass;
+    for (const child of union.children) {
+      const bus = top(child) - size.levelGap / 2 + offset;
       renderEdges.push({
-        id: edge.id,
-        type: "SPOUSE",
-        path: adjacent(left, right)
-          ? `M ${x1} ${y1} L ${x2} ${y2}`
-          : `M ${left.x + nodeWidth / 2} ${left.y + nodeHeight} V ${below} H ${right.x + nodeWidth / 2} V ${right.y + nodeHeight}`,
+        id: `${union.parents.join("+")}>${child}`,
+        type: "PARENT_CHILD",
+        from: union.parents,
+        to: child,
+        path: path([
+          union.start,
+          [union.start[0], bus],
+          [centre(child), bus],
+          [centre(child), top(child)],
+        ]),
       });
-    } else if (edge.type === "PARENT_CHILD") {
-      const parents = parentsOf.get(edge.targetId) || [];
-      const spousePair = parents.find(
-        (pId) => pId !== edge.sourceId && spousesOf.get(edge.sourceId)?.includes(pId),
-      );
-
-      if (spousePair) {
-        // Parents form a spouse pair: drop line from spouse midpoint, then curve to child top
-        const p1 = src;
-        const p2 = coords.get(spousePair)!;
-
-        const [left, right] = p1.x < p2.x ? [p1, p2] : [p2, p1];
-        const together = adjacent(left, right);
-        // Between the two cards, or under the further spouse when others sit between.
-        const parentMidX = together ? (left.x + nodeWidth + right.x) / 2 : right.x + nodeWidth / 2;
-        const parentMidY = together ? p1.y + nodeHeight / 2 : right.y + nodeHeight + underpass;
-
-        const childTopX = tgt.x + nodeWidth / 2;
-        const childTopY = tgt.y;
-
-        const dropY = together ? parentMidY + 40 + underpass : parentMidY;
-        const dy = (childTopY - dropY) / 2;
-
-        const path = `M ${parentMidX} ${parentMidY} L ${parentMidX} ${dropY} C ${parentMidX} ${dropY + dy} ${childTopX} ${childTopY - dy} ${childTopX} ${childTopY}`;
-
-        renderEdges.push({
-          id: edge.id,
-          type: "PARENT_CHILD",
-          path,
-        });
-      } else {
-        // Single parent: draw curve directly from parent bottom to child top
-        const parentBottomX = src.x + nodeWidth / 2;
-        const parentBottomY = src.y + nodeHeight;
-
-        const childTopX = tgt.x + nodeWidth / 2;
-        const childTopY = tgt.y;
-
-        const dy = (childTopY - parentBottomY) / 2;
-        const path = `M ${parentBottomX} ${parentBottomY} C ${parentBottomX} ${parentBottomY + dy} ${childTopX} ${childTopY - dy} ${childTopX} ${childTopY}`;
-
-        renderEdges.push({
-          id: edge.id,
-          type: "PARENT_CHILD",
-          path,
-        });
-      }
     }
   }
 

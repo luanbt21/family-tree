@@ -69,3 +69,59 @@ test("generation numbers count down the line", () => {
   assert.equal(numbers.get("g10"), 11);
   assert.equal(numbers.get("elder"), 6);
 });
+
+const overlaps = (boxes: typeof layout.renderNodes) =>
+  boxes.filter((a, i) =>
+    boxes.some((b, j) => j > i && Math.abs(a.x - b.x) < a.width && Math.abs(a.y - b.y) < a.height),
+  );
+
+test("left to right swaps the axes and still avoids overlaps", () => {
+  const sideways = computeTreeLayout(nodes, edges, "right");
+  assert.equal(overlaps(sideways.renderNodes).length, 0);
+  const x = (id: string) => sideways.renderNodes.find((n) => n.id === id)!.x;
+  assert.ok(x("g0") < x("g1") && x("g1") < x("g2"));
+});
+
+const family = () => {
+  const people: TreeLayoutNode[] = ["dad", "mum", "a", "b", "c", "a1", "a2", "a3"].map((id, i) => ({
+    id,
+    firstName: id,
+    lastName: null,
+    gender: "MALE",
+    birthDate: String(1900 + i),
+    deathDate: null,
+  }));
+  const parent = (sourceId: string, targetId: string): TreeLayoutEdge => ({
+    id: `${sourceId}-${targetId}`,
+    sourceId,
+    targetId,
+    type: "PARENT_CHILD",
+    order: null,
+  });
+  return computeTreeLayout(people, [
+    { id: "m", sourceId: "dad", targetId: "mum", type: "SPOUSE", order: null },
+    ...["a", "b", "c"].flatMap((kid) => [parent("dad", kid), parent("mum", kid)]),
+    ...["a1", "a2", "a3"].map((kid) => parent("a", kid)),
+  ]);
+};
+
+test("parents sit over their children and share one line to them", () => {
+  const { renderNodes, renderEdges } = family();
+  const middle = (id: string) => {
+    const node = renderNodes.find((n) => n.id === id)!;
+    return node.x + node.width / 2;
+  };
+  assert.ok(Math.abs((middle("dad") + middle("mum")) / 2 - (middle("a") + middle("c")) / 2) < 100);
+  assert.ok(Math.abs(middle("a") - (middle("a1") + middle("a3")) / 2) < 1);
+  // Three children of the couple: three lines from the same starting point.
+  const starts = renderEdges.filter((e) => e.from.length === 2).map((e) => e.path.split(" L ")[0]);
+  assert.equal(starts.length, 3);
+  assert.equal(new Set(starts).size, 1);
+});
+
+test("a wide branch does not push its childless siblings apart", () => {
+  const { renderNodes } = family();
+  const at = (id: string) => renderNodes.find((n) => n.id === id)!;
+  // b and c have no children, so they sit together although a's children spread wide.
+  assert.equal(at("c").x - at("b").x, at("b").width + 36);
+});

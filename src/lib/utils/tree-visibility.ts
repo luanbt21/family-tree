@@ -82,6 +82,15 @@ export function visibleNodeIds(
     }
   }
 
+  // Someone who married in has no line of their own to hang from: once everyone they
+  // married is out of view, they go too instead of floating among the eldest.
+  const gone = (id: string) => hidden.has(id) || byHand.has(id);
+  const strandedSpouses = nodeIds.filter((id) => {
+    const partners = spouses.get(id);
+    return !parents.has(id) && partners !== undefined && partners.every(gone);
+  });
+  for (const id of strandedSpouses) hidden.add(id);
+
   let focused: Set<string> | null = null;
   if (filters.focusedRootId) {
     const line = reachable([filters.focusedRootId], children);
@@ -104,4 +113,19 @@ export function visibleNodeIds(
         (!cognates || cognates.has(id)),
     ),
   );
+}
+
+/** A person's direct line: themselves, their ancestors and descendants, and their spouses. */
+export function lineageOf(id: string, links: Link[]): Set<string> {
+  const { parents, children, spouses } = indexRelations(links);
+  return new Set([
+    ...reachable([id], parents),
+    ...reachable([id], children),
+    ...(spouses.get(id) ?? []),
+  ]);
+}
+
+/** How many people sit above or below someone, for the "show N more" buttons. */
+export function countRelated(id: string, next: Map<string, string[]>): number {
+  return reachable([id], next).size - 1;
 }

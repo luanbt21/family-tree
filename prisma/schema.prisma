@@ -114,6 +114,8 @@ model TreeMember {
   role      String // e.g., "OWNER", "EDITOR", "VIEWER"
   // Whether this member gets giỗ reminder emails for this tree.
   remindMemorials Boolean @default(false) @map("remind_memorials")
+  // Secret in this member's private calendar feed address.
+  calendarToken   String? @unique @map("calendar_token")
   createdAt DateTime @default(now()) @map("created_at")
 
   tree Tree @relation(fields: [treeId], references: [id], onDelete: Cascade)

@@ -219,7 +219,11 @@
       />
     </div>
     <label class="sm:col-span-2 flex items-center gap-2 text-sm font-medium">
-      <input type="checkbox" class="h-4 w-4 accent-primary" bind:checked={form.deceased} />
+      <input
+        type="checkbox"
+        class="h-4 w-4 rounded accent-primary text-primary"
+        bind:checked={form.deceased}
+      />
       {m.has_passed_away()}
     </label>
     {#if form.deceased}

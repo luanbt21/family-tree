@@ -45,3 +45,14 @@ test("wouldCreateCycle rejects self and ancestor links only", () => {
   assert.equal(wouldCreateCycle(links, "kid", "grandpa"), true);
   assert.equal(wouldCreateCycle(links, "uncle", "kid"), false);
 });
+
+test("people who married into a hidden branch are hidden with it", () => {
+  const family: Link[] = [...links, { sourceId: "me", targetId: "wife", type: "SPOUSE" }];
+  const everyone = [...ids, "wife"];
+  const shown = (filters: Parameters<typeof visibleNodeIds>[2]) =>
+    [...visibleNodeIds(everyone, family, filters)].sort();
+  assert.deepEqual(shown({ collapsedDescendants: ["dad"] }), ["dad", "grandpa", "uncle"]);
+  // Collapsing below the person they married keeps them beside that person.
+  assert.ok(shown({ collapsedDescendants: ["me"] }).includes("wife"));
+  assert.ok(!shown({ hidden: ["me"] }).includes("wife"));
+});

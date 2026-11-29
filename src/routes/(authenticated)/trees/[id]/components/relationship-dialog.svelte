@@ -123,7 +123,11 @@
           </div>
         </div>
         <label class="flex items-center gap-2 text-sm">
-          <input type="checkbox" class="h-4 w-4 accent-primary" bind:checked={divorced} />
+          <input
+            type="checkbox"
+            class="h-4 w-4 rounded accent-primary text-primary"
+            bind:checked={divorced}
+          />
           {m.divorced_label()}
         </label>
       {/if}

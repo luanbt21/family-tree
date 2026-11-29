@@ -115,6 +115,7 @@ export const TreeMember = sqliteTable(
     userId: text("user_id").notNull(),
     role: text("role").notNull(),
     remindMemorials: int("remind_memorials", { mode: "boolean" }).notNull(),
+    calendarToken: text("calendar_token").unique(),
     createdAt: integer("created_at", { mode: "timestamp_ms" })
       .notNull()
       .default(sql`(strftime('%s', 'now') * 1000)`),
