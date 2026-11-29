@@ -11,7 +11,7 @@ import {
   Tree,
   TreeMember,
 } from "$lib/server/db/schema";
-import { wouldCreateCycle } from "$lib/utils/relations";
+import { linkError, wouldCreateCycle, type LinkError, type NewLink } from "$lib/utils/relations";
 import * as schemas from "$lib/validation";
 import { error } from "@sveltejs/kit";
 import { and, eq } from "drizzle-orm";
@@ -82,6 +82,25 @@ async function requireNodeInTree(db: DbClient, nodeId: string, treeId: string) {
   if (!node || node.treeId !== treeId) error(404, "Family member not found.");
   return node;
 }
+
+/** A person's parent links, leaving out parents who have been deleted. */
+async function livingParentLinks(db: DbClient, childId: string) {
+  const links = await db.query.Edge.findMany({
+    where: (e, { and, eq }) => and(eq(e.targetId, childId), eq(e.type, "PARENT_CHILD")),
+    with: { source: { columns: { deletedAt: true } } },
+  });
+  return links.filter((link) => !link.source.deletedAt);
+}
+
+/** How a relationship reads in the history: parent first, with an arrow. */
+const linkSubject = (
+  type: string,
+  source: Parameters<typeof fullName>[0],
+  target: Parameters<typeof fullName>[0],
+) => `${fullName(source)} ${type === "PARENT_CHILD" ? "→" : "·"} ${fullName(target)}`;
+
+const linkAction = (type: string, change: "create" | "delete") =>
+  `edge.${type === "PARENT_CHILD" ? "parent" : "spouse"}.${change}` as const;
 
 /** A membership looked up by id *and* tree, so owners can only act on their own tree. */
 async function requireMember(db: DbClient, treeId: string, memberId: string) {
@@ -294,6 +313,9 @@ export const createNode = command(schemas.createNodeSchema, async (input) => {
     if (type === "SPOUSE") {
       edges.push(newEdge(sourceId, nodeId, "SPOUSE"));
     } else if (type === "PARENT") {
+      if ((await livingParentLinks(db, sourceId)).length >= 2) {
+        error(400, "This person already has two parents.");
+      }
       edges.push(newEdge(nodeId, sourceId, "PARENT_CHILD"));
     } else if (type === "CHILD") {
       edges.push(newEdge(sourceId, nodeId, "PARENT_CHILD"));
@@ -302,11 +324,7 @@ export const createNode = command(schemas.createNodeSchema, async (input) => {
         edges.push(newEdge(otherParentId, nodeId, "PARENT_CHILD"));
       }
     } else {
-      const links = await db.query.Edge.findMany({
-        where: (e, { and, eq }) => and(eq(e.targetId, sourceId), eq(e.type, "PARENT_CHILD")),
-        with: { source: { columns: { deletedAt: true } } },
-      });
-      const parents = links.filter((link) => !link.source.deletedAt);
+      const parents = await livingParentLinks(db, sourceId);
       if (parents.length === 0) error(400, "Add a parent before adding a sibling.");
       for (const parent of parents) {
         edges.push(newEdge(parent.sourceId, nodeId, "PARENT_CHILD"));
@@ -430,45 +448,63 @@ export const removePhoto = command(schemas.id, async (nodeId) => {
   return { success: true };
 });
 
+const LINK_ERRORS: Record<LinkError, [status: 400 | 409, message: string]> = {
+  self: [400, "A person cannot be related to themselves."],
+  duplicate: [409, "This relationship already exists."],
+  reversed: [409, "These two are already parent and child, the other way round."],
+  "parent-and-spouse": [409, "Two people cannot be both parent and child, and spouses."],
+  cycle: [400, "That link would make someone their own ancestor."],
+  "two-parents": [400, "This person already has two parents."],
+};
+
+async function requireValidLink(db: DbClient, treeId: string, link: NewLink) {
+  const [people, links] = await Promise.all([
+    db.query.Node.findMany({
+      where: (n, { and, eq, isNull }) => and(eq(n.treeId, treeId), isNull(n.deletedAt)),
+      columns: { id: true },
+    }),
+    db
+      .select({ sourceId: Edge.sourceId, targetId: Edge.targetId, type: Edge.type })
+      .from(Edge)
+      .innerJoin(Node, eq(Edge.sourceId, Node.id))
+      .where(eq(Node.treeId, treeId)),
+  ]);
+  const problem = linkError(new Map(people.map((p) => [p.id, p])), links, link);
+  if (problem) error(...LINK_ERRORS[problem]);
+}
+
 export const createEdge = command(
   schemas.createEdgeSchema,
-  async ({ sourceId, targetId, type, order }) => {
+  async ({ sourceId, targetId, type, married, divorced, order }) => {
     const { db, user } = getContext();
     const sourceNode = await findNode(db, sourceId);
     if (!sourceNode) error(404, "Source or target node not found.");
     const { treeId } = sourceNode;
     await requireRole(db, user.id, treeId, CAN_EDIT, NO_EDIT_PERMISSION);
 
-    if (sourceId === targetId) error(400, "A person cannot be related to themselves.");
     const targetNode = await findNode(db, targetId);
     if (!targetNode || targetNode.treeId !== treeId) {
       error(404, "Source or target node not found.");
     }
+    await requireValidLink(db, treeId, { sourceId, targetId, type });
 
-    const existing = await db.query.Edge.findFirst({
-      where: (e, { or, and, eq }) =>
-        or(
-          and(eq(e.sourceId, sourceId), eq(e.targetId, targetId), eq(e.type, type)),
-          and(eq(e.sourceId, targetId), eq(e.targetId, sourceId), eq(e.type, type)),
-        ),
-    });
-    if (existing) error(409, "This relationship already exists.");
-
-    if (type === "PARENT_CHILD") {
-      const parentLinks = await db
-        .select({ sourceId: Edge.sourceId, targetId: Edge.targetId })
-        .from(Edge)
-        .innerJoin(Node, eq(Edge.sourceId, Node.id))
-        .where(and(eq(Node.treeId, treeId), eq(Edge.type, "PARENT_CHILD")));
-      if (wouldCreateCycle(parentLinks, sourceId, targetId)) {
-        error(400, "That link would make someone their own ancestor.");
-      }
-    }
-
-    const edge = { ...newEdge(sourceId, targetId, type), order };
+    const marriage =
+      type === "SPOUSE"
+        ? {
+            order,
+            metadata: JSON.stringify({ married: married ?? null, divorced: divorced ?? false }),
+          }
+        : {};
+    const edge = { ...newEdge(sourceId, targetId, type), ...marriage };
     await db.batch([
       db.insert(Edge).values(edge),
-      record(db, user, treeId, "edge.create", `${fullName(sourceNode)} · ${fullName(targetNode)}`),
+      record(
+        db,
+        user,
+        treeId,
+        linkAction(type, "create"),
+        linkSubject(type, sourceNode, targetNode),
+      ),
     ]);
     return edge;
   },
@@ -484,7 +520,7 @@ async function requireEdge(db: DbClient, userId: string, edgeId: string) {
   return {
     edge,
     treeId: edge.source.treeId,
-    subject: `${fullName(edge.source)} · ${fullName(edge.target)}`,
+    subject: linkSubject(edge.type, edge.source, edge.target),
   };
 }
 
@@ -508,11 +544,11 @@ export const updateEdge = command(
 
 export const deleteEdge = command(schemas.id, async (id) => {
   const { db, user } = getContext();
-  const { treeId, subject } = await requireEdge(db, user.id, id);
+  const { edge, treeId, subject } = await requireEdge(db, user.id, id);
 
   await db.batch([
     db.delete(Edge).where(eq(Edge.id, id)),
-    record(db, user, treeId, "edge.delete", subject),
+    record(db, user, treeId, linkAction(edge.type, "delete"), subject),
   ]);
   return { success: true, message: "Relationship removed successfully." };
 });

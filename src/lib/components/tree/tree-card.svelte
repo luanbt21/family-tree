@@ -12,11 +12,21 @@
     /** Zoomed far out: only the name, large enough to read. */
     compact: boolean;
     shareToken?: string | null;
+    /** Why this person cannot be picked, while one is being picked. */
+    blockedReason?: string;
     onselect: () => void;
   }
 
-  let { person, generation, orientation, selected, compact, shareToken, onselect }: Props =
-    $props();
+  let {
+    person,
+    generation,
+    orientation,
+    selected,
+    compact,
+    shareToken,
+    blockedReason,
+    onselect,
+  }: Props = $props();
 
   const born = $derived(yearOf(person.birthDate));
   const years = $derived(
@@ -32,7 +42,9 @@
 <button
   type="button"
   data-node={person.id}
-  class="w-full h-full rounded-2xl border cursor-pointer shadow-sm hover:shadow-md transition-shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-primary
+  class="w-full h-full rounded-2xl border {blockedReason
+    ? 'cursor-not-allowed'
+    : 'cursor-pointer'} shadow-sm hover:shadow-md transition-shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-primary
     {selected ? 'border-sidebar-primary ring-2 ring-sidebar-primary' : ''}
     {person.deceased ? 'bg-muted' : 'bg-card'}
     {orientation === 'down'
@@ -40,8 +52,10 @@
     : 'flex items-center gap-3 px-3 text-left'}"
   aria-label="{fullName(person)}{years ? `, ${years}` : ''}{person.deceased
     ? `, ${m.deceased()}`
-    : ''}"
+    : ''}{blockedReason ? `, ${blockedReason}` : ''}"
   aria-pressed={selected}
+  aria-disabled={blockedReason ? true : undefined}
+  title={blockedReason}
   onclick={onselect}
 >
   {#if compact}

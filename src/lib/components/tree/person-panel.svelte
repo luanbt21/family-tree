@@ -314,14 +314,16 @@
 
     {#snippet unlink(edgeId: string)}
       {#if canEdit && onunlink}
-        <button
-          type="button"
-          class="text-destructive hover:text-red-500"
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          class="shrink-0 text-destructive hover:text-destructive"
           onclick={() => onunlink(edgeId)}
           aria-label={m.remove_relationship()}
+          title={m.remove_relationship()}
         >
-          <X class="h-3.5 w-3.5" />
-        </button>
+          <X class="h-4 w-4" />
+        </Button>
       {/if}
     {/snippet}
 
@@ -341,17 +343,18 @@
                 .join(" · ")}
             </span>
           </span>
-          <span class="flex items-center gap-2">
+          <span class="flex items-center gap-1">
             {#if canEdit && oneditmarriage}
-              <button
-                type="button"
-                class="text-muted-foreground hover:text-foreground"
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                class="text-muted-foreground"
                 onclick={() => oneditmarriage(edge as TreeLayoutEdge)}
                 aria-label={m.marriage_details_title()}
                 title={m.marriage_details_title()}
               >
-                <Pencil class="h-3.5 w-3.5" />
-              </button>
+                <Pencil class="h-4 w-4" />
+              </Button>
             {/if}
             {@render unlink(edge.id)}
           </span>

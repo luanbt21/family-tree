@@ -114,11 +114,19 @@ export const updateNodeSchema = v.object({
   }),
 });
 
+/** Which marriage this is: 1 for vợ cả / first, 2 for the second, and so on. */
+const marriageOrder = v.optional(
+  v.nullable(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(20))),
+);
+
 export const createEdgeSchema = v.object({
   sourceId: id,
   targetId: id,
   type: edgeType,
-  order: v.optional(v.pipe(v.number(), v.integer())),
+  // Marriage details, ignored for a parent-child link.
+  married: partialDate,
+  divorced: v.optional(v.boolean()),
+  order: marriageOrder,
 });
 
 export const createCustomFieldSchema = v.object({
@@ -145,8 +153,7 @@ export const updateEdgeSchema = v.object({
   id,
   married: partialDate,
   divorced: v.optional(v.boolean()),
-  /** Which marriage this is: 1 for vợ cả / first, 2 for the second, and so on. */
-  order: v.optional(v.nullable(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(20)))),
+  order: marriageOrder,
 });
 
 export const setPhotoSchema = v.object({

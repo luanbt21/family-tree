@@ -6,7 +6,9 @@
   import { Button } from "$lib/components/ui/button";
   import { Combobox } from "$lib/components/ui/combobox";
   import { m } from "$lib/paraglide/messages.js";
-  import { fullName } from "$lib/utils/person";
+  import { formatPartialDate } from "$lib/utils/dates";
+  import { fullName, marriageDetails } from "$lib/utils/person";
+  import { blockedTargets } from "$lib/utils/relations";
   import { downloadFile, printSvg, treeToSvg } from "$lib/utils/svg-export";
   import { attempt } from "$lib/utils/toast-error";
   import type { TreeLayoutEdge } from "$lib/utils/tree-layout";
@@ -15,9 +17,10 @@
   import { tick } from "svelte";
   import { toast } from "svelte-sonner";
   import { SvelteSet } from "svelte/reactivity";
+  import { linkErrorLabels } from "./components/link-labels";
   import MemberDialog from "./components/member-dialog.svelte";
   import RelationshipDialog from "./components/relationship-dialog.svelte";
-  import type { PendingRelation } from "./components/types";
+  import type { LinkDraft, PendingRelation } from "./components/types";
 
   let { data } = $props();
 
@@ -37,6 +40,15 @@
   let relationOpen = $state(false);
   let relationSourceId = $state("");
   let relationEdge = $state<TreeLayoutEdge | null>(null);
+  let linkDraft = $state<LinkDraft>({
+    kind: "CHILD",
+    targetId: "",
+    married: "",
+    divorced: false,
+    order: "",
+  });
+  /** The link dialog is set aside while the other person is clicked on the tree. */
+  let picking = $state(false);
 
   const canEdit = $derived(data.role !== "VIEWER");
   const edges = $derived<TreeLayoutEdge[]>(
@@ -49,6 +61,33 @@
     return node ? fullName(node) : "";
   };
 
+  const pick = $derived.by(() => {
+    if (!picking) return null;
+    const people = new Map<string, unknown>(data.tree.nodes.map((n: any) => [n.id, n]));
+    const problems = blockedTargets(people, edges, relationSourceId, linkDraft.kind);
+    return {
+      blocked: new Map([...problems].map(([id, problem]) => [id, linkErrorLabels[problem]()])),
+      onpick: (id: string) => endPick(id),
+    };
+  });
+  const pickPrompts = {
+    PARENT: m.pick_parent_prompt,
+    CHILD: m.pick_child_prompt,
+    SPOUSE: m.pick_spouse_prompt,
+  };
+
+  function startPick() {
+    relationOpen = false;
+    picking = true;
+  }
+
+  /** Back to the dialog, with the person if one was clicked. */
+  function endPick(targetId?: string) {
+    picking = false;
+    if (targetId) linkDraft.targetId = targetId;
+    relationOpen = true;
+  }
+
   async function reveal(id: string) {
     selectedId = id;
     await tick();
@@ -59,7 +98,13 @@
     if (!id) return;
     focusedRootId = null;
     cognatesRootId = null;
-    await reveal(id);
+    // While picking, search only brings the person into view; clicking them picks.
+    if (picking) {
+      await tick();
+      await canvas?.centerOn(id);
+    } else {
+      await reveal(id);
+    }
     searchId = "";
   }
 
@@ -86,6 +131,10 @@
       toast.error(m.cannot_add_sibling_error());
       return;
     }
+    if (type === "PARENT" && (indexRelations(edges).parents.get(selectedId)?.length ?? 0) >= 2) {
+      toast.error(m.two_parents_error({ name: nameOf(selectedId) }));
+      return;
+    }
     openMember(null, { type, sourceId: selectedId, gender });
   }
 
@@ -93,6 +142,14 @@
     if (!selectedId) return;
     relationSourceId = selectedId;
     relationEdge = edge;
+    const details = marriageDetails(edge?.metadata);
+    linkDraft = {
+      kind: edge ? "SPOUSE" : "CHILD",
+      targetId: "",
+      married: formatPartialDate(details.married),
+      divorced: details.divorced,
+      order: edge?.order ? String(edge.order) : "",
+    };
     relationOpen = true;
   }
 
@@ -105,8 +162,19 @@
     await invalidateAll();
   }
 
+  /** Names both people, so the wrong link is not removed by accident. */
+  function unlinkQuestion({ sourceId, targetId, type, order, metadata }: TreeLayoutEdge) {
+    const [source, target] = [nameOf(sourceId), nameOf(targetId)];
+    if (type === "PARENT_CHILD") return m.unlink_parent_confirm({ parent: source, child: target });
+
+    const question = m.unlink_spouse_confirm({ name: source, other: target });
+    const { married, divorced } = marriageDetails(metadata);
+    return order || married || divorced ? `${question}\n\n${m.unlink_details_warning()}` : question;
+  }
+
   async function removeRelation(id: string) {
-    if (!confirm(m.delete_relationship_confirm())) return;
+    const edge = edges.find((e) => e.id === id);
+    if (!edge || !confirm(unlinkQuestion(edge))) return;
     const ok = await attempt(m.delete_relationship_failed(), () => deleteEdge(id));
     if (!ok) return;
     toast.success(m.delete_relationship_success());
@@ -116,23 +184,40 @@
   const svg = () => treeToSvg(canvas!.currentLayout(), data.tree.name);
 </script>
 
+<svelte:window
+  onkeydown={(e) => {
+    if (picking && e.key === "Escape" && !e.defaultPrevented) endPick();
+  }}
+/>
+
 <div class="flex-1 flex flex-col md:flex-row min-h-0 relative overflow-hidden">
   <TreeCanvas
     bind:this={canvas}
     nodes={data.tree.nodes}
     {edges}
-    {selectedId}
+    selectedId={picking ? relationSourceId : selectedId}
     {focusedRootId}
     {cognatesRootId}
     {hidden}
+    {pick}
     onselect={(id) => (selectedId = id)}
-    onhide={hide}
+    onhide={picking ? undefined : hide}
   />
 
   <div
     class="absolute top-3 left-3 right-3 md:top-4 md:left-4 md:right-auto z-10 flex flex-wrap items-center gap-2"
   >
-    {#if canEdit}
+    {#if picking}
+      <div
+        role="status"
+        class="flex w-full md:w-auto items-center justify-between gap-2 rounded-3xl border-2 border-sidebar-primary bg-popover py-1 pl-4 pr-1 text-sm font-medium shadow-lg"
+      >
+        <span>{pickPrompts[linkDraft.kind]({ name: nameOf(relationSourceId) })}</span>
+        <Button variant="ghost" size="sm" class="shrink-0" onclick={() => endPick()}>
+          {m.cancel()}
+        </Button>
+      </div>
+    {:else if canEdit}
       <Button onclick={() => openMember(null)} class="shadow-lg gap-2">
         <Plus class="h-4 w-4" />
         <span>{m.add_member()}</span>
@@ -205,11 +290,13 @@
     {/if}
   </div>
 
+  <!-- Set aside while picking: it would cover the tree on a phone, and its buttons act elsewhere. -->
   <aside
-    class="absolute inset-x-0 bottom-0 max-h-[65%] border-t shadow-2xl z-20 bg-background flex-col min-h-0 md:static md:flex md:w-96 md:max-h-none md:border-t-0 md:border-l md:shadow-none md:z-10 {selected ||
-    (showHiddenPanel && hidden.size > 0)
-      ? 'flex'
-      : 'hidden'}"
+    class={picking
+      ? "hidden"
+      : `absolute inset-x-0 bottom-0 max-h-[65%] border-t shadow-2xl z-20 bg-background flex-col min-h-0 md:static md:flex md:w-96 md:max-h-none md:border-t-0 md:border-l md:shadow-none md:z-10 ${
+          selected || (showHiddenPanel && hidden.size > 0) ? "flex" : "hidden"
+        }`}
   >
     {#if selected}
       <!-- A new panel per person, so one person's comparison does not carry over. -->
@@ -288,7 +375,10 @@
 
 <RelationshipDialog
   bind:open={relationOpen}
-  tree={data.tree}
+  bind:draft={linkDraft}
+  nodes={data.tree.nodes}
+  {edges}
   sourceId={relationSourceId}
   edge={relationEdge}
+  onpick={startPick}
 />

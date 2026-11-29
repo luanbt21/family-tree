@@ -16,6 +16,15 @@ test("relationship types are limited", () => {
   assert.equal(v.safeParse(schemas.createEdgeSchema, input).success, false);
 });
 
+test("marriage details can be sent with a new link", () => {
+  const input = { sourceId: "a", targetId: "b", type: "SPOUSE" };
+  const parsed = v.parse(schemas.createEdgeSchema, { ...input, married: "02/05/1980", order: 2 });
+  assert.equal(parsed.married, "1980-05-02");
+  for (const bad of [{ order: 0 }, { order: 21 }, { married: "soon" }]) {
+    assert.equal(v.safeParse(schemas.createEdgeSchema, { ...input, ...bad }).success, false);
+  }
+});
+
 test("profile updates tell 'unchanged' apart from 'cleared'", () => {
   const { payload } = v.parse(schemas.updateNodeSchema, {
     id: "n",

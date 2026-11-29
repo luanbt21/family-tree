@@ -22,6 +22,7 @@
     ZoomOut,
   } from "@lucide/svelte";
   import { tick, untrack } from "svelte";
+  import { toast } from "svelte-sonner";
   import { SvelteSet } from "svelte/reactivity";
   import TreeCard from "./tree-card.svelte";
   import TreeMinimap from "./tree-minimap.svelte";
@@ -35,6 +36,8 @@
     hidden?: SvelteSet<string>;
     /** Present when viewing through a public link, so photos can be fetched. */
     shareToken?: string | null;
+    /** While set, clicking a card picks that person instead of selecting them. */
+    pick?: { blocked: Map<string, string>; onpick: (id: string) => void } | null;
     onselect: (id: string) => void;
     onhide?: (id: string) => void;
   }
@@ -47,6 +50,7 @@
     cognatesRootId = null,
     hidden = new SvelteSet<string>(),
     shareToken = null,
+    pick = null,
     onselect,
     onhide,
   }: Props = $props();
@@ -96,7 +100,10 @@
     );
   });
 
-  const lineage = $derived(selectedId ? lineageOf(selectedId, edges) : null);
+  // Not shown while picking, when dimming means "cannot be picked".
+  const lineage = $derived(selectedId && !pick ? lineageOf(selectedId, edges) : null);
+  const dimmed = (id: string) =>
+    pick ? id !== selectedId && pick.blocked.has(id) : Boolean(lineage && !lineage.has(id));
   const onLine = (edge: (typeof layout.renderEdges)[number]) =>
     Boolean(lineage?.has(edge.to) && edge.from.some((id) => lineage.has(id)));
   // Highlighted lines are drawn last, on top of the ones they share a route with.
@@ -206,6 +213,13 @@
     centreOnPoint(node.x + node.width / 2, node.y + node.height / 2);
   }
 
+  function choose(id: string) {
+    if (!pick) return onselect(id);
+    const reason = pick.blocked.get(id);
+    if (reason) toast.error(reason);
+    else pick.onpick(id);
+  }
+
   async function turn() {
     orientation = orientation === "down" ? "right" : "down";
     localStorage.setItem("treeOrientation", orientation);
@@ -297,7 +311,8 @@
     e.preventDefault();
     const target = from ? neighbour(from, e.key) : (selectedId ?? layout.renderNodes[0]?.id);
     if (!target) return;
-    onselect(target);
+    // While picking, arrows only move the focus; Enter picks.
+    if (!pick) onselect(target);
     await centerOn(target);
     container
       ?.querySelector<HTMLElement>(`[data-node="${target}"]`)
@@ -371,9 +386,7 @@
       {@const childrenCollapsed = collapsedDescendants.has(node.id)}
       <div
         style="left: {node.x}px; top: {node.y}px; width: {node.width}px; height: {node.height}px;"
-        class="absolute group transition-opacity duration-150 {lineage && !lineage.has(node.id)
-          ? 'opacity-45'
-          : ''}"
+        class="absolute group transition-opacity duration-150 {dimmed(node.id) ? 'opacity-45' : ''}"
       >
         <TreeCard
           {person}
@@ -382,7 +395,8 @@
           generation={generations.get(node.id) ?? 1}
           selected={selectedId === node.id}
           compact={scale < 0.5}
-          onselect={() => onselect(node.id)}
+          blockedReason={pick?.blocked.get(node.id)}
+          onselect={() => choose(node.id)}
         />
 
         {#if relations.parents.has(node.id)}
