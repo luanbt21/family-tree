@@ -131,4 +131,13 @@ export const createAuth = (
  * This instance is used by the `better-auth` CLI for schema generation ONLY.
  * To access `auth` at runtime, use `event.locals.auth`.
  */
-export const auth = createAuth(process.env, null!);
+// `vite build` loads this module with no secrets set; this instance never signs anything,
+// so placeholders keep the build from needing real values.
+export const auth = createAuth(
+  {
+    ...process.env,
+    BETTER_AUTH_SECRET: process.env.BETTER_AUTH_SECRET || "build-time-placeholder-never-used-to-sign",
+  },
+  null!,
+  process.env.ORIGIN || "http://localhost:5173",
+);

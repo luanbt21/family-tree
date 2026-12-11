@@ -18,6 +18,13 @@
       "database_id": "3eba40dc-e33d-49e0-91f8-10854b85a615",
     },
   ],
+  "vars": {
+    "BETTER_AUTH_URL": "family-tree.luanbt.com",
+  },
+  "vars": {
+    // Full URL with scheme. Used for links in reminder emails, which run without a request.
+    "ORIGIN": "https://family-tree.luanbt.com",
+  },
   "workers_dev": true,
   "preview_urls": true,
   "routes": [
