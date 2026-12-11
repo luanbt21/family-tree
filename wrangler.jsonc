@@ -1,7 +1,7 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "family-tree",
-  "compatibility_date": "2026-05-25",
+  "compatibility_date": "2026-12-07",
   "compatibility_flags": ["nodejs_als", "nodejs_compat"],
   // Wraps the SvelteKit build to add the scheduled handler.
   "main": "worker/index.js",
@@ -19,9 +19,6 @@
     },
   ],
   "vars": {
-    "BETTER_AUTH_URL": "family-tree.luanbt.com",
-  },
-  "vars": {
     // Full URL with scheme. Used for links in reminder emails, which run without a request.
     "ORIGIN": "https://family-tree.luanbt.com",
   },
@@ -30,7 +27,6 @@
   "routes": [
     {
       "pattern": "family-tree.luanbt.com",
-      "zone_name": "luanbt.com",
       "custom_domain": true,
       "enabled": true,
       "previews_enabled": false,
